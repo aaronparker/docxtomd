@@ -231,8 +231,7 @@
                         <Grid x:Name="ConversionListPane" Visibility="Collapsed" RowSpacing="8">
                             <Grid>
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        BorderThickness="1" CornerRadius="8" />
+                                        CornerRadius="8" />
                                 <ListView x:Name="ConversionList" SelectionMode="Single" Padding="4,6,4,6"
                                           HorizontalContentAlignment="Stretch" SelectionChanged="ConversionList_SelectionChanged"
                                           AutomationProperties.Name="Conversion list" AutomationProperties.AutomationId="ConversionList">
@@ -379,7 +378,7 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </Border>
-                        <Border BorderBrush="{ThemeResource TextControlBorderBrush}"
+                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                 BorderThickness="1" CornerRadius="8"
                                 IsHitTestVisible="False" />
                     </Grid>
