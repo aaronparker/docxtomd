@@ -19,6 +19,9 @@ public sealed partial class MainPage
     private bool HasBatch => batch.Items.Count > 0;
     private ConversionItem? SelectedConversion => ConversionList.SelectedItem as ConversionItem;
 
+    public static Visibility ConversionStatusVisibility(ConversionItemStatus status, ConversionItemStatus expected) =>
+        status == expected ? Visibility.Visible : Visibility.Collapsed;
+
     private sealed record InfoBarState(bool IsOpen, string Title, string Message, InfoBarSeverity Severity);
     private sealed record MarkdownWorkspaceState(
         MarkdownDocument? Document, string? SourcePath, string? PendingSourcePath,
@@ -198,6 +201,7 @@ public sealed partial class MainPage
                 Title = "Clear conversion list?",
                 Content = $"Remove all {batch.Items.Count} files from the conversion list? Source documents and saved outputs will not be deleted.",
                 PrimaryButtonText = "Clear list",
+                PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"],
                 CloseButtonText = "Cancel"
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;

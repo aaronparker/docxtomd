@@ -6,6 +6,14 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:core="using:DocxToMd.Core"
     xmlns:local="using:DocxToMd">
+    <Page.Resources>
+        <Style x:Key="FileMetadataBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource ControlAltFillColorSecondaryBrush}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+        </Style>
+    </Page.Resources>
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="F6" Invoked="PaneNavigation_Invoked" />
         <KeyboardAccelerator Key="F6" Modifiers="Shift" Invoked="PaneNavigation_Invoked" />
@@ -223,11 +231,13 @@
                         <Grid x:Name="ConversionListPane" Visibility="Collapsed" RowSpacing="8">
                             <Grid>
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}" />
+                                        CornerRadius="8" />
                                 <ListView x:Name="ConversionList" SelectionMode="Single" Padding="4,6,4,6"
                                           HorizontalContentAlignment="Stretch" SelectionChanged="ConversionList_SelectionChanged"
                                           AutomationProperties.Name="Conversion list" AutomationProperties.AutomationId="ConversionList">
+                                    <ListView.Resources>
+                                        <x:Double x:Key="ListViewItemDisabledThemeOpacity">1</x:Double>
+                                    </ListView.Resources>
                                     <ListView.ItemContainerStyle>
                                         <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -258,17 +268,59 @@
                                                 <TextBlock Grid.Column="2" Text="{x:Bind StatusLabel, Mode=OneWay}" MaxWidth="120"
                                                            HorizontalAlignment="Right" TextWrapping="Wrap" />
                                                 <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Spacing="4">
-                                                    <TextBlock Text="{x:Bind SourcePath, Mode=OneTime}" TextWrapping="Wrap"
+                                                    <TextBlock Text="{x:Bind SourcePath, Mode=OneTime}" TextWrapping="Wrap" Margin="0,0,0,4"
                                                                Style="{StaticResource CaptionTextBlockStyle}" />
-                                                    <TextBlock Text="{x:Bind Size, Mode=OneTime}" Style="{StaticResource CaptionTextBlockStyle}" />
-                                                    <TextBlock Text="{x:Bind Modified, Mode=OneTime}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="4">
+                                                        <Border Style="{StaticResource FileMetadataBorderStyle}">
+                                                            <TextBlock Text="{x:Bind Size, Mode=OneTime}" TextWrapping="Wrap"
+                                                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource FileMetadataBorderStyle}">
+                                                            <TextBlock Text="{x:Bind Modified, Mode=OneTime}" TextWrapping="Wrap"
+                                                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                                                        </Border>
+                                                    </controls:WrapPanel>
                                                 </StackPanel>
-                                                <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
-                                                           Text="{x:Bind DestinationText, Mode=OneWay}" TextWrapping="Wrap"
-                                                           Style="{StaticResource CaptionTextBlockStyle}" />
-                                                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
-                                                           Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
-                                                           Style="{StaticResource CaptionTextBlockStyle}" />
+                                                <Border Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}">
+                                                    <TextBlock Text="{x:Bind DestinationText, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Pending), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Converting), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Succeeded), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Failed), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Skipped), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
                                             </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
@@ -285,7 +337,8 @@
                             </Grid>
                         </Grid>
                         <TextBox x:Name="MarkdownText" IsReadOnly="True" AcceptsReturn="True"
-                                 TextWrapping="Wrap" FontFamily="Consolas" VerticalContentAlignment="Top" CornerRadius="4"
+                                 TextWrapping="Wrap" FontFamily="Consolas" VerticalContentAlignment="Top" CornerRadius="8"
+                                 BorderThickness="0" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                  SelectionHighlightColorWhenNotFocused="{ThemeResource TextControlSelectionHighlightColor}"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  TextChanged="MarkdownText_Changed"
@@ -299,30 +352,35 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
-                        <ScrollViewer x:Name="SourceDetails" Visibility="Collapsed"
-                                      VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch"
-                                      VerticalContentAlignment="Stretch" AutomationProperties.Name="Source document details">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        Padding="20" Spacing="8" MaxWidth="600">
-                                <Image Source="ms-appx:///icons/word/document.png" Width="128" Height="128"
-                                       HorizontalAlignment="Center" AutomationProperties.Name="Word document" />
-                                <TextBlock x:Name="SourceName" Style="{StaticResource SubtitleTextBlockStyle}"
-                                           TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="SourceName" />
-                                <TextBlock x:Name="SourceFolder" TextAlignment="Center" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="SourceFolder" />
-                                <TextBlock x:Name="SourceModified" TextAlignment="Center" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="SourceModified" />
-                                <TextBlock x:Name="SourceSize" TextAlignment="Center"
-                                           AutomationProperties.AutomationId="SourceSize" />
-                                <TextBlock Text="Conversion destination" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                           TextAlignment="Center" Margin="0,12,0,0" />
-                                <TextBlock x:Name="SourceDestination" TextAlignment="Center" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="SourceDestination" />
-                                <Button x:Name="ChangeSourceDestinationButton" Content="Change folder"
-                                        HorizontalAlignment="Center" Click="ChangeSourceDestination_Click"
-                                        AutomationProperties.AutomationId="ChangeSourceDestinationButton" />
-                            </StackPanel>
-                        </ScrollViewer>
+                        <Border x:Name="SourceDetails" Visibility="Collapsed" CornerRadius="8"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch"
+                                          VerticalContentAlignment="Stretch" AutomationProperties.Name="Source document details">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Padding="20" Spacing="8" MaxWidth="600">
+                                    <Image Source="ms-appx:///icons/word/document.png" Width="128" Height="128"
+                                           HorizontalAlignment="Center" AutomationProperties.Name="Word document" />
+                                    <TextBlock x:Name="SourceName" Style="{StaticResource SubtitleTextBlockStyle}"
+                                               TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="SourceName" />
+                                    <TextBlock x:Name="SourceFolder" TextAlignment="Center" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="SourceFolder" />
+                                    <TextBlock x:Name="SourceModified" TextAlignment="Center" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="SourceModified" />
+                                    <TextBlock x:Name="SourceSize" TextAlignment="Center"
+                                               AutomationProperties.AutomationId="SourceSize" />
+                                    <TextBlock Text="Conversion destination" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               TextAlignment="Center" Margin="0,12,0,0" />
+                                    <TextBlock x:Name="SourceDestination" TextAlignment="Center" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="SourceDestination" />
+                                    <Button x:Name="ChangeSourceDestinationButton" Content="Change folder"
+                                            HorizontalAlignment="Center" Click="ChangeSourceDestination_Click"
+                                            AutomationProperties.AutomationId="ChangeSourceDestinationButton" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8"
+                                IsHitTestVisible="False" />
                     </Grid>
                     <controls:GridSplitter x:Name="PreviewSplitter" Grid.Row="1" Grid.Column="1" Width="12"
                                            HorizontalAlignment="Center" ResizeBehavior="BasedOnAlignment"
@@ -331,7 +389,7 @@
                     <Grid x:Name="PreviewPane" Grid.Row="1" Grid.Column="2" GotFocus="PreviewPane_GotFocus"
                           AutomationProperties.Name="Preview pane"
                           AutomationProperties.HelpText="Use F6 or Shift+F6 to move between panes.">
-                        <Border CornerRadius="4" BorderThickness="1"
+                        <Border CornerRadius="8" BorderThickness="1"
                                 BorderBrush="{ThemeResource TextControlBorderBrush}">
                             <Grid x:Name="PreviewContentHost">
                                 <Grid x:Name="FormattedPreview">
