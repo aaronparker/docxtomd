@@ -1,0 +1,499 @@
+<Page
+    x:Class="DocxToMd.MainPage"
+    KeyboardAcceleratorPlacementMode="Hidden"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:core="using:DocxToMd.Core"
+    xmlns:local="using:DocxToMd">
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="F6" Invoked="PaneNavigation_Invoked" />
+        <KeyboardAccelerator Key="F6" Modifiers="Shift" Invoked="PaneNavigation_Invoked" />
+    </Page.KeyboardAccelerators>
+    <NavigationView x:Name="Navigation" IsBackButtonVisible="Collapsed" IsSettingsVisible="True"
+                    SelectionChanged="Navigation_SelectionChanged" PaneDisplayMode="LeftCompact">
+        <NavigationView.MenuItems>
+            <NavigationViewItem x:Name="WorkspaceNav" Content="Markdown" Icon="Document" Tag="workspace"
+                                AutomationProperties.AutomationId="WorkspaceNav" />
+            <NavigationViewItem x:Name="ConvertNav" Content="Convert" Icon="Sync" Tag="convert"
+                                AutomationProperties.AutomationId="ConvertNav" />
+        </NavigationView.MenuItems>
+        <Grid>
+            <Grid x:Name="Workspace" KeyboardAcceleratorPlacementMode="Hidden">
+                <Grid.KeyboardAccelerators>
+                    <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="DocumentShortcut_Invoked" />
+                    <KeyboardAccelerator Key="S" Modifiers="Control" Invoked="DocumentShortcut_Invoked" />
+                    <KeyboardAccelerator Key="F5" Invoked="DocumentShortcut_Invoked" />
+                </Grid.KeyboardAccelerators>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <CommandBar x:Name="WorkspaceCommands" DefaultLabelPosition="Right"
+                            IsDynamicOverflowEnabled="True">
+                    <CommandBar.PrimaryCommands>
+                        <AppBarButton x:Name="OpenButton" Label="Open" Icon="OpenFile" Click="Open_Click"
+                                      DynamicOverflowOrder="4" AutomationProperties.AcceleratorKey="Ctrl+O"
+                                      AutomationProperties.AutomationId="OpenButton" />
+                        <AppBarButton x:Name="AddFilesButton" Label="Add files" Icon="Add" Click="AddFiles_Click"
+                                      Visibility="Collapsed" AutomationProperties.AutomationId="AddFilesButton" />
+                        <AppBarButton x:Name="ListAddFolderButton" Label="Add folder" Icon="Folder" Click="AddFolder_Click"
+                                      Visibility="Collapsed" AutomationProperties.AutomationId="ListAddFolderButton" />
+                        <AppBarButton x:Name="ClearListButton" Label="Clear" Icon="Clear" Click="ClearList_Click"
+                                      Visibility="Collapsed" AutomationProperties.AutomationId="ClearListButton" />
+                        <AppBarSeparator x:Name="BatchActionsSeparator" Visibility="Collapsed" />
+                        <AppBarButton x:Name="RemoveFileButton" Label="Remove" Icon="Remove" Click="RemoveFile_Click"
+                                      Visibility="Collapsed" AutomationProperties.AutomationId="RemoveFileButton" />
+                        <AppBarButton x:Name="SkipFileButton" Label="Skip" Icon="Forward" Click="SkipFile_Click"
+                                      Visibility="Collapsed" AutomationProperties.AutomationId="SkipFileButton" />
+                        <AppBarButton x:Name="RetryFileButton" Label="Retry" Icon="Refresh" Click="RetryFile_Click"
+                                      Visibility="Collapsed" AutomationProperties.AutomationId="RetryFileButton" />
+                        <AppBarButton x:Name="BatchConvertButton" Label="Convert" Click="BatchConvert_Click"
+                                      Visibility="Collapsed" AutomationProperties.AutomationId="BatchConvertButton">
+                            <AppBarButton.Icon>
+                                <FontIcon Glyph="&#xE8AB;" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarElementContainer x:Name="SingleConvertCommand" DynamicOverflowOrder="3">
+                            <SplitButton x:Name="ConvertButton" Click="Convert_Click" IsEnabled="False"
+                                         AutomationProperties.AutomationId="ConvertButton">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE8AB;" FontSize="16" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                                    <TextBlock x:Name="ConvertButtonText" Text="Convert" />
+                                </StackPanel>
+                                <SplitButton.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem x:Name="ConvertToMarkdownItem" Text="Convert to Markdown"
+                                                        Click="ConvertToMarkdown_Click" AutomationProperties.AutomationId="ConvertToMarkdownItem" />
+                                        <MenuFlyoutItem x:Name="ConvertToWordItem" Text="Convert to Word"
+                                                        Click="ConvertToWord_Click" AutomationProperties.AutomationId="ConvertToWordItem" />
+                                    </MenuFlyout>
+                                </SplitButton.Flyout>
+                            </SplitButton>
+                        </AppBarElementContainer>
+                        <AppBarElementContainer x:Name="SaveCommand" DynamicOverflowOrder="3">
+                            <SplitButton x:Name="SaveButton" Click="Save_Click" IsEnabled="False"
+                                         AutomationProperties.Name="Save" AutomationProperties.AcceleratorKey="Ctrl+S"
+                                         AutomationProperties.AutomationId="SaveButton">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE74E;" FontSize="16" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                                    <TextBlock Text="Save" />
+                                </StackPanel>
+                                <SplitButton.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem Text="Save As" Click="SaveAs_Click" AutomationProperties.AutomationId="SaveAsButton" />
+                                    </MenuFlyout>
+                                </SplitButton.Flyout>
+                            </SplitButton>
+                        </AppBarElementContainer>
+                        <AppBarButton x:Name="CancelButton" Label="Cancel" Icon="Cancel" Click="CloseOrCancel_Click"
+                                      Visibility="Collapsed" DynamicOverflowOrder="5" AutomationProperties.AutomationId="CancelButton" />
+                        <AppBarSeparator DynamicOverflowOrder="2" />
+                        <AppBarElementContainer DynamicOverflowOrder="2" VerticalAlignment="Center" Margin="4,0">
+                            <ToggleButton x:Name="LightPreviewToggle" AutomationProperties.Name="Light preview"
+                                          AutomationProperties.AutomationId="LightPreviewToggle"
+                                          ToolTipService.ToolTip="Light preview">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE793;" FontSize="16" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                                    <TextBlock Text="Light preview" FontSize="12" />
+                                </StackPanel>
+                            </ToggleButton>
+                        </AppBarElementContainer>
+                        <AppBarSeparator DynamicOverflowOrder="2" />
+                        <AppBarButton Label="View" Icon="View" DynamicOverflowOrder="2"
+                                      AutomationProperties.AutomationId="ViewButton">
+                            <AppBarButton.Flyout>
+                                <MenuFlyout Placement="Bottom">
+                                    <ToggleMenuFlyoutItem x:Name="AutoViewItem" Text="Auto arrange tabs" Click="AutoView_Click"
+                                                          AutomationProperties.AutomationId="AutoViewItem" />
+                                    <ToggleMenuFlyoutItem x:Name="TabsViewItem" Text="Side-by-side tabs" Click="TabsView_Click"
+                                                          AutomationProperties.AutomationId="TabsViewItem" />
+                                </MenuFlyout>
+                            </AppBarButton.Flyout>
+                        </AppBarButton>
+                    </CommandBar.PrimaryCommands>
+                    <CommandBar.SecondaryCommands>
+                        <AppBarButton x:Name="ReloadButton" Label="Reload file" Icon="Refresh" Click="Reload_Click"
+                                      IsEnabled="False" AutomationProperties.AcceleratorKey="F5"
+                                      AutomationProperties.AutomationId="ReloadButton" />
+                        <AppBarButton x:Name="CloseButton" Label="Close" Icon="Cancel" Click="CloseOrCancel_Click"
+                                      IsEnabled="False" AutomationProperties.AutomationId="CloseButton" />
+                    </CommandBar.SecondaryCommands>
+                </CommandBar>
+                <InfoBar x:Name="ErrorBar" Grid.Row="1" IsOpen="False" IsClosable="True"
+                         Severity="Error" AutomationProperties.AutomationId="ErrorBar">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="OpenWordResultButton" Content="Open Word result"
+                                Click="OpenWordResult_Click" Visibility="Collapsed"
+                                AutomationProperties.AutomationId="OpenWordResultButton" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+                <Grid x:Name="PanesGrid" Grid.Row="2" Margin="12,0,12,0"
+                      SizeChanged="PanesGrid_SizeChanged">
+                    <Grid.Resources>
+                        <SolidColorBrush x:Key="TabViewBorderBrush" Color="Transparent" />
+                        <SolidColorBrush x:Key="TabViewItemSeparator" Color="Transparent" />
+                        <SolidColorBrush x:Key="TabViewSelectedItemBorderBrush" Color="Transparent" />
+                        <SolidColorBrush x:Key="TabViewItemHeaderBackgroundSelected" Color="Transparent" />
+                        <x:Double x:Key="TabViewItemHeaderFontSize">14</x:Double>
+                        <Style x:Key="WorkspaceTabIndicatorStyle" TargetType="Border">
+                            <Setter Property="Width" Value="16" />
+                            <Setter Property="Height" Value="3" />
+                            <Setter Property="Margin" Value="0,4,0,0" />
+                            <Setter Property="CornerRadius" Value="1.5" />
+                            <Setter Property="Background" Value="{ThemeResource SelectorBarItemPillFill}" />
+                            <Setter Property="IsHitTestVisible" Value="False" />
+                        </Style>
+                    </Grid.Resources>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="MarkdownColumn" Width="*" MinWidth="400" />
+                        <ColumnDefinition x:Name="SplitterColumn" Width="Auto" />
+                        <ColumnDefinition x:Name="PreviewColumn" Width="*" MinWidth="400" />
+                    </Grid.ColumnDefinitions>
+                    <TabView x:Name="CombinedTabs" Grid.Column="0" IsAddTabButtonVisible="False" TabWidthMode="SizeToContent"
+                             SelectionChanged="CombinedTabs_SelectionChanged" Visibility="Collapsed"
+                             AutomationProperties.Name="Workspace view">
+                        <TabViewItem x:Name="DocumentTab" IsClosable="False" AutomationProperties.Name="Document"
+                                     AutomationProperties.AutomationId="DocumentTab">
+                            <TabViewItem.Header>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock x:Name="CompactDocumentTitle" Text="Document" />
+                                        <FontIcon x:Name="CompactReadOnlyIndicator" Glyph="&#xE72E;" FontSize="16" Visibility="Collapsed"
+                                                  FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                  ToolTipService.ToolTip="Read-only - text can be selected and copied"
+                                                  AutomationProperties.Name="Read-only - text can be selected and copied" />
+                                    </StackPanel>
+                                    <Border x:Name="CompactDocumentIndicator" Style="{StaticResource WorkspaceTabIndicatorStyle}"
+                                            CenterPoint="8,1.5,0" />
+                                </StackPanel>
+                            </TabViewItem.Header>
+                        </TabViewItem>
+                        <TabViewItem x:Name="PreviewTab" IsClosable="False" AutomationProperties.Name="Preview"
+                                     AutomationProperties.AutomationId="PreviewTab">
+                            <TabViewItem.Header>
+                                <StackPanel>
+                                    <TextBlock Text="Preview" />
+                                    <Border x:Name="CompactPreviewIndicator" Style="{StaticResource WorkspaceTabIndicatorStyle}"
+                                            CenterPoint="8,1.5,0" Opacity="0" Scale="0.25,1,1" />
+                                </StackPanel>
+                            </TabViewItem.Header>
+                        </TabViewItem>
+                    </TabView>
+                    <TabView x:Name="DocumentHeading" Grid.Column="0" IsAddTabButtonVisible="False" TabWidthMode="SizeToContent" GotFocus="DocumentPane_GotFocus"
+                             AutomationProperties.Name="Document pane">
+                        <TabViewItem x:Name="DocumentHeadingTab" IsClosable="False" AutomationProperties.Name="Document">
+                            <TabViewItem.Header>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock x:Name="DocumentTitle" Text="Document" />
+                                        <FontIcon x:Name="ReadOnlyIndicator" Glyph="&#xE72E;" FontSize="16" Visibility="Collapsed"
+                                                  FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                                  ToolTipService.ToolTip="Read-only - text can be selected and copied"
+                                                  AutomationProperties.Name="Read-only - text can be selected and copied"
+                                                  AutomationProperties.AccessibilityView="Content" AutomationProperties.AutomationId="ReadOnlyIndicator" />
+                                    </StackPanel>
+                                    <Border Style="{StaticResource WorkspaceTabIndicatorStyle}"
+                                            Opacity="{x:Bind local:MainPage.TabIndicatorOpacity(DocumentHeadingTab.IsSelected), Mode=OneWay}" />
+                                </StackPanel>
+                            </TabViewItem.Header>
+                        </TabViewItem>
+                    </TabView>
+                    <TabView x:Name="PreviewHeading" Grid.Column="2" IsAddTabButtonVisible="False" TabWidthMode="SizeToContent" GotFocus="PreviewPane_GotFocus"
+                             AutomationProperties.Name="Preview pane">
+                        <TabViewItem x:Name="PreviewHeadingTab" IsClosable="False" AutomationProperties.Name="Preview">
+                            <TabViewItem.Header>
+                                <StackPanel>
+                                    <TextBlock Text="Preview" />
+                                    <Border Style="{StaticResource WorkspaceTabIndicatorStyle}"
+                                            Opacity="{x:Bind local:MainPage.TabIndicatorOpacity(PreviewHeadingTab.IsSelected), Mode=OneWay}" />
+                                </StackPanel>
+                            </TabViewItem.Header>
+                        </TabViewItem>
+                    </TabView>
+                    <Grid x:Name="MarkdownPane" Grid.Row="1" Grid.Column="0" GotFocus="DocumentPane_GotFocus"
+                          AutomationProperties.Name="Document pane"
+                          AutomationProperties.HelpText="Use F6 or Shift+F6 to move between panes.">
+                        <Grid x:Name="ConversionListPane" Visibility="Collapsed" RowSpacing="8">
+                            <Grid>
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}" />
+                                <ListView x:Name="ConversionList" SelectionMode="Single" Padding="4,6,4,6"
+                                          HorizontalContentAlignment="Stretch" SelectionChanged="ConversionList_SelectionChanged"
+                                          AutomationProperties.Name="Conversion list" AutomationProperties.AutomationId="ConversionList">
+                                    <ListView.ItemContainerStyle>
+                                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="12" />
+                                        </Style>
+                                    </ListView.ItemContainerStyle>
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="core:ConversionItem">
+                                            <Grid ColumnSpacing="16" RowSpacing="8"
+                                                  AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <Image Source="ms-appx:///icons/word/document.png" Width="32" Height="32"
+                                                       Grid.RowSpan="4" VerticalAlignment="Top"
+                                                       AutomationProperties.AccessibilityView="Raw" />
+                                                <TextBlock Grid.Column="1" Text="{x:Bind Name, Mode=OneTime}"
+                                                           ToolTipService.ToolTip="{x:Bind SourcePath, Mode=OneTime}"
+                                                           Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                                <TextBlock Grid.Column="2" Text="{x:Bind StatusLabel, Mode=OneWay}" MaxWidth="120"
+                                                           HorizontalAlignment="Right" TextWrapping="Wrap" />
+                                                <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Spacing="4">
+                                                    <TextBlock Text="{x:Bind SourcePath, Mode=OneTime}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                    <TextBlock Text="{x:Bind Size, Mode=OneTime}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                                    <TextBlock Text="{x:Bind Modified, Mode=OneTime}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                                                           Text="{x:Bind DestinationText, Mode=OneWay}" TextWrapping="Wrap"
+                                                           Style="{StaticResource CaptionTextBlockStyle}" />
+                                                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                           Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                           Style="{StaticResource CaptionTextBlockStyle}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                                <StackPanel x:Name="ConversionListEmptyState" Spacing="8"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Visibility="Collapsed" IsHitTestVisible="False">
+                                    <Image Source="ms-appx:///icons/add-multi.png" Width="128" Height="128"
+                                           HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock Text="Add Word documents to get started." FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               TextAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                        <TextBox x:Name="MarkdownText" IsReadOnly="True" AcceptsReturn="True"
+                                 TextWrapping="Wrap" FontFamily="Consolas" VerticalContentAlignment="Top" CornerRadius="4"
+                                 SelectionHighlightColorWhenNotFocused="{ThemeResource TextControlSelectionHighlightColor}"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 TextChanged="MarkdownText_Changed"
+                                 AutomationProperties.Name="Markdown text" AutomationProperties.AutomationId="MarkdownText"/>
+                        <StackPanel x:Name="MarkdownPlaceholder" Margin="12" Spacing="8"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    IsHitTestVisible="False">
+                            <Image Source="ms-appx:///icons/add-file.png" Width="128" Height="128"
+                                   HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock Text="Open a Markdown document or Word source document." FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ScrollViewer x:Name="SourceDetails" Visibility="Collapsed"
+                                      VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch"
+                                      VerticalContentAlignment="Stretch" AutomationProperties.Name="Source document details">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Padding="20" Spacing="8" MaxWidth="600">
+                                <Image Source="ms-appx:///icons/word/document.png" Width="128" Height="128"
+                                       HorizontalAlignment="Center" AutomationProperties.Name="Word document" />
+                                <TextBlock x:Name="SourceName" Style="{StaticResource SubtitleTextBlockStyle}"
+                                           TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="SourceName" />
+                                <TextBlock x:Name="SourceFolder" TextAlignment="Center" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="SourceFolder" />
+                                <TextBlock x:Name="SourceModified" TextAlignment="Center" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="SourceModified" />
+                                <TextBlock x:Name="SourceSize" TextAlignment="Center"
+                                           AutomationProperties.AutomationId="SourceSize" />
+                                <TextBlock Text="Conversion destination" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                           TextAlignment="Center" Margin="0,12,0,0" />
+                                <TextBlock x:Name="SourceDestination" TextAlignment="Center" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="SourceDestination" />
+                                <Button x:Name="ChangeSourceDestinationButton" Content="Change folder"
+                                        HorizontalAlignment="Center" Click="ChangeSourceDestination_Click"
+                                        AutomationProperties.AutomationId="ChangeSourceDestinationButton" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                    <controls:GridSplitter x:Name="PreviewSplitter" Grid.Row="1" Grid.Column="1" Width="12"
+                                           HorizontalAlignment="Center" ResizeBehavior="BasedOnAlignment"
+                                           ResizeDirection="Columns"
+                                           AutomationProperties.Name="Resize Markdown and preview panes" />
+                    <Grid x:Name="PreviewPane" Grid.Row="1" Grid.Column="2" GotFocus="PreviewPane_GotFocus"
+                          AutomationProperties.Name="Preview pane"
+                          AutomationProperties.HelpText="Use F6 or Shift+F6 to move between panes.">
+                        <Border CornerRadius="4" BorderThickness="1"
+                                BorderBrush="{ThemeResource TextControlBorderBrush}">
+                            <Grid x:Name="PreviewContentHost">
+                                <Grid x:Name="FormattedPreview">
+                                    <Grid x:Name="PreviewHost"/>
+                                    <StackPanel x:Name="PreviewUnavailable" Visibility="Collapsed" Spacing="12" Padding="20">
+                                        <TextBlock Text="Preview unavailable" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                        <TextBlock x:Name="PreviewError" TextWrapping="Wrap"/>
+                                        <Button Content="Retry preview" Click="RetryPreview_Click"
+                                                AutomationProperties.AutomationId="RetryPreview"/>
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel x:Name="PreviewEmpty" Visibility="Collapsed" Spacing="12" Padding="20"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Image Source="ms-appx:///icons/preview.png" Width="128" Height="128"
+                                           HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="PreviewEmptyText" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" />
+                                    <Button x:Name="PreviewConvertButton" Content="Convert to Markdown" Click="ConvertToMarkdown_Click"
+                                            HorizontalAlignment="Center" AutomationProperties.AutomationId="PreviewConvertButton" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+                <StackPanel Grid.Row="3">
+                    <ProgressBar x:Name="ConversionProgress" Visibility="Collapsed" IsIndeterminate="False"
+                                 Margin="12,8,12,0"
+                                 AutomationProperties.Name="Document conversion progress"
+                                 AutomationProperties.AutomationId="ConversionProgress" />
+                    <TextBlock x:Name="StatusText" Padding="16,12" Text="No Markdown document open"
+                               TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, ElementName=StatusText}"
+                               AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.AutomationId="StatusText" />
+                </StackPanel>
+            </Grid>
+            <ScrollViewer x:Name="Settings" Visibility="Collapsed">
+                <StackPanel Padding="24" Spacing="4" MaxWidth="720" HorizontalAlignment="Stretch">
+                    <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
+                    <InfoBar x:Name="SettingsErrorBar" IsOpen="False" IsClosable="True"
+                             Severity="Error" AutomationProperties.AutomationId="SettingsErrorBar" />
+                    <TextBlock Text="Appearance" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,30,0,6" />
+                    <controls:SettingsCard Header="App theme">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE790;" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ThemePicker" SelectionChanged="Theme_SelectionChanged"
+                                  AutomationProperties.Name="App theme" AutomationProperties.AutomationId="ThemePicker">
+                            <ComboBoxItem Content="System" Tag="System" />
+                            <ComboBoxItem Content="Light" Tag="Light" />
+                            <ComboBoxItem Content="Dark" Tag="Dark" />
+                        </ComboBox>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Status bar file path">
+                        <controls:SettingsCard.HeaderIcon>
+                            <SymbolIcon Symbol="Document" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="FullPathToggle" OnContent="Full path" OffContent="File name only"
+                                      AutomationProperties.Name="Show full path in status bar"
+                                      AutomationProperties.AutomationId="FullPathToggle" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Search box">
+                        <controls:SettingsCard.HeaderIcon>
+                            <SymbolIcon Symbol="Find" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="SearchBoxToggle" OnContent="Show" OffContent="Hide"
+                                      AutomationProperties.Name="Show search box"
+                                      AutomationProperties.AutomationId="SearchBoxToggle" />
+                    </controls:SettingsCard>
+                    <TextBlock Text="Conversion" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,30,0,6" />
+                    <controls:SettingsCard Header="Default conversion destination">
+                        <controls:SettingsCard.HeaderIcon>
+                            <SymbolIcon Symbol="Folder" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Description>
+                            <TextBlock x:Name="DefaultDestinationText" Text="No default folder selected"
+                                       TextWrapping="Wrap" />
+                        </controls:SettingsCard.Description>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Choose folder" Click="ChooseDefaultDestination_Click"
+                                    AutomationProperties.AutomationId="ChooseDefaultDestination" />
+                            <Button Content="Clear" Click="ClearDefaultDestination_Click"
+                                    AutomationProperties.AutomationId="ClearDefaultDestination" />
+                        </StackPanel>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Reference document">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xF000;" FontFamily="Segoe Fluent Icons" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Resources>
+                            <x:Double x:Key="SettingsCardWrapThreshold">720</x:Double>
+                        </controls:SettingsCard.Resources>
+                        <controls:SettingsCard.Description>
+                            <Grid ColumnSpacing="16" RowSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0"
+                                           Text="Used only for Markdown to Word conversion. The reference document supplies styles and page formatting; its body is not included."
+                                           TextWrapping="Wrap" />
+                                <StackPanel Grid.Row="0" Grid.Column="1"
+                                            Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="BrowseReferenceDocumentButton" Content="Browse"
+                                            Click="BrowseReferenceDocument_Click"
+                                            AutomationProperties.AutomationId="BrowseReferenceDocument" />
+                                    <Button x:Name="ResetReferenceDocumentButton" Content="Reset"
+                                            Click="ResetReferenceDocument_Click"
+                                            AutomationProperties.AutomationId="ResetReferenceDocument" />
+                                </StackPanel>
+                                <TextBox x:Name="ReferenceDocumentPathText" Grid.Row="1" Grid.Column="0"
+                                         Grid.ColumnSpan="2" IsReadOnly="True"
+                                         HorizontalAlignment="Stretch"
+                                         TextWrapping="NoWrap"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                         AutomationProperties.Name="Effective Reference document path"
+                                         AutomationProperties.AutomationId="ReferenceDocumentPath" />
+                            </Grid>
+                        </controls:SettingsCard.Description>
+                    </controls:SettingsCard>
+                    <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,30,0,6" />
+                    <controls:SettingsCard Header="DocxToMd">
+                        <controls:SettingsCard.HeaderIcon>
+                            <ImageIcon>
+                                <ImageIcon.Source>
+                                    <BitmapImage UriSource="ms-appx:///icons/docxtomd.png" />
+                                </ImageIcon.Source>
+                            </ImageIcon>
+                        </controls:SettingsCard.HeaderIcon>
+                        <TextBlock Text="Version 1.0.4.0-preview" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Pandoc">
+                        <controls:SettingsCard.HeaderIcon>
+                            <ImageIcon>
+                                <ImageIcon.Source>
+                                    <SvgImageSource UriSource="ms-appx:///icons/pandoc.svg" />
+                                </ImageIcon.Source>
+                            </ImageIcon>
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Description>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Pandoc 3.14 (GPL-2.0-or-later). See bundled license notices." TextWrapping="Wrap" />
+                                <TextBlock Text="Conversion preserves common Markdown structures and embedded images where possible. Pagination, fonts, floating layouts and complex tables may not survive conversion."
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </controls:SettingsCard.Description>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Licenses">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE9A4;" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Description>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="DocxToMd is licensed under GPL-3.0." TextWrapping="Wrap"/>
+                                <TextBlock Text="Dependencies: Markdig (BSD-2-Clause); Windows Community Toolkit (MIT); Windows App SDK and WebView2 (Microsoft licenses). See README for license links." TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </controls:SettingsCard.Description>
+                    </controls:SettingsCard>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </NavigationView>
+</Page>

@@ -1,0 +1,152 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Select .NET 10 SDK
+        run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+
+      - name: Run core tests
+        shell: pwsh
+        run: |
+          dotnet test .\src\DocxToMd.Tests\DocxToMd.Tests.csproj `
+            --configuration Release `
+            --nologo `
+            --logger "trx;LogFileName=DocxToMd.Tests.trx" `
+            --results-directory ".\TestResults"
+          if ($LASTEXITCODE -ne 0) { throw "Core tests failed" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-test-results
+          path: TestResults/*.trx
+          if-no-files-found: warn
+
+  resolve-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: tag
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="$(git tag --list 'v*' --sort=-version:refname | sed -n '1p')"
+          fi
+          if [ -z "$tag" ]; then echo "No tags found" >&2; exit 1; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [resolve-tag, test]
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      PLATFORM: ${{ matrix.arch == 'x64' && 'x64' || 'ARM64' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Select .NET 10 SDK
+        run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+
+      - name: Install WinApp CLI
+        run: npm install -g @microsoft/winappcli@0.8.0
+
+      - name: Build MSIX
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          winapp package .\src\DocxToMd\DocxToMd.csproj --configuration Release --arch ${{ matrix.arch }} `
+            --no-sign --self-contained -p SelfContained=true -p PublishTrimmed=false -p PublishReadyToRun=false `
+            --output "out\DocxToMd-${{ matrix.arch }}.msix"
+          if ($LASTEXITCODE -ne 0) { throw "MSIX build failed" }
+          if (-not (Test-Path "out\DocxToMd-${{ matrix.arch }}.msix" -PathType Leaf)) { throw "MSIX was not produced" }
+
+      - name: Publish unpackaged build
+        shell: pwsh
+        run: |
+          dotnet publish .\src\DocxToMd\DocxToMd.csproj --configuration Release `
+            --runtime win-${{ matrix.arch }} "-p:Platform=$env:PLATFORM" -p:WindowsPackageType=None `
+            -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishTrimmed=false -p:PublishReadyToRun=false `
+            --output "publish\${{ matrix.arch }}" --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Publish failed" }
+          $publish = "publish\${{ matrix.arch }}"
+          foreach ($file in @('DocxToMd.exe', 'Dependencies\Pandoc\pandoc.zip', 'THIRD-PARTY-NOTICES.md')) {
+            if (-not (Test-Path (Join-Path $publish $file) -PathType Leaf)) { throw "Missing published file: $file" }
+          }
+          Compress-Archive -Path "$publish\*" -DestinationPath "out\DocxToMd-${{ matrix.arch }}.zip"
+
+      - name: Smoke test unpackaged x64 launch
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          Expand-Archive -Path "out\DocxToMd-x64.zip" -DestinationPath "smoke\x64"
+          & .\.github\scripts\Test-UnpackagedLaunch.ps1 -PublishDirectory "smoke\x64"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DocxToMd-${{ matrix.arch }}-msix
+          path: out/*.msix
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DocxToMd-${{ matrix.arch }}-zip
+          path: out/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [resolve-tag, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve-tag.outputs.tag }}
+        run: |
+          for asset in DocxToMd-x64.msix DocxToMd-arm64.msix DocxToMd-x64.zip DocxToMd-arm64.zip; do
+            test -s "dist/$asset" || { echo "Missing or empty release asset: $asset" >&2; exit 1; }
+          done
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            prerelease=""
+            case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag $prerelease
+          fi

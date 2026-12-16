@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "DocxToMd (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "DocxToMd (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
