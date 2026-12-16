@@ -55,7 +55,7 @@ public sealed class ConversionTests : IDisposable
         var copy = CopyExampleWithXml("missing-target.docx", (document, word) =>
         {
             var link = document.Descendants(word + "hyperlink")
-                .First(element => (string?)element.Attribute(word + "anchor") == "_Toc246080505");
+                .First(element => IsPurposeTocLink(element, word));
             link.SetAttributeValue(word + "anchor", "_TocMissing");
         });
 
@@ -72,7 +72,7 @@ public sealed class ConversionTests : IDisposable
         var copy = CopyExampleWithXml("toc-without-hyperlink.docx", (document, word) =>
         {
             var link = document.Descendants(word + "hyperlink")
-                .First(element => (string?)element.Attribute(word + "anchor") == "_Toc246080505");
+                .First(element => IsPurposeTocLink(element, word));
             link.ReplaceWith(link.Nodes().ToArray());
         });
 
@@ -86,18 +86,19 @@ public sealed class ConversionTests : IDisposable
     {
         var copy = CopyExampleWithXml("simple-toc.docx", (document, word) =>
         {
+            var link = document.Descendants(word + "hyperlink")
+                .First(element => IsPurposeTocLink(element, word));
+            var anchor = (string)link.Attribute(word + "anchor")!;
+            var heading = FindTocHeading(document, word, anchor);
             var oldToc = document.Descendants(word + "instrText")
                 .First(element => element.Value.TrimStart().StartsWith("TOC ", StringComparison.Ordinal));
             oldToc.Ancestors(word + "sdt").First().Remove();
-            var heading = document.Descendants(word + "p")
-                .First(paragraph => paragraph.Descendants(word + "bookmarkStart")
-                    .Any(bookmark => (string?)bookmark.Attribute(word + "name") == "_Toc246080505"));
             heading.AddBeforeSelf(new XElement(word + "p",
                 new XElement(word + "pPr", new XElement(word + "pStyle", new XAttribute(word + "val", "TOC1"))),
                 new XElement(word + "fldSimple", new XAttribute(word + "instr", @" TOC \h "),
                     new XElement(word + "r", new XElement(word + "t", "Purpose and Scope")),
                     new XElement(word + "r", new XElement(word + "tab")),
-                    new XElement(word + "fldSimple", new XAttribute(word + "instr", @" PAGEREF _Toc246080505 \h "),
+                    new XElement(word + "fldSimple", new XAttribute(word + "instr", $@" PAGEREF {anchor} \h "),
                         new XElement(word + "r", new XElement(word + "t", "1"))))));
         });
 
@@ -112,9 +113,10 @@ public sealed class ConversionTests : IDisposable
     {
         var copy = CopyExampleWithXml("manual-toc.docx", (document, word) =>
         {
-            var heading = document.Descendants(word + "p")
-                .First(paragraph => paragraph.Descendants(word + "bookmarkStart")
-                    .Any(bookmark => (string?)bookmark.Attribute(word + "name") == "_Toc246080505"));
+            var link = document.Descendants(word + "hyperlink")
+                .First(element => IsPurposeTocLink(element, word));
+            var anchor = (string)link.Attribute(word + "anchor")!;
+            var heading = FindTocHeading(document, word, anchor);
             heading.AddBeforeSelf(new XElement(word + "p",
                 new XElement(word + "pPr", new XElement(word + "pStyle", new XAttribute(word + "val", "TOC1"))),
                 new XElement(word + "r", new XElement(word + "t", "Manual Contents"))));
@@ -142,6 +144,16 @@ public sealed class ConversionTests : IDisposable
         Assert.DoesNotContain("DOCXTOMDTOC", result.Text);
         Assert.Contains("field structure is unsupported", result.Warnings);
     }
+
+    private static bool IsPurposeTocLink(XElement link, XNamespace word) =>
+        ((string?)link.Attribute(word + "anchor"))?.StartsWith("_Toc", StringComparison.Ordinal) == true &&
+        string.Concat(link.Descendants(word + "t").Select(text => text.Value))
+            .TrimStart().StartsWith("Purpose and Scope", StringComparison.Ordinal);
+
+    private static XElement FindTocHeading(XDocument document, XNamespace word, string anchor) =>
+        document.Descendants(word + "p")
+            .First(paragraph => paragraph.Descendants(word + "bookmarkStart")
+                .Any(bookmark => (string?)bookmark.Attribute(word + "name") == anchor));
 
     private string CopyExampleWithXml(string name, Action<XDocument, XNamespace> edit)
     {
