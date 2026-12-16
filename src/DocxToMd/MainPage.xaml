@@ -284,9 +284,41 @@
                                                     <TextBlock Text="{x:Bind DestinationText, Mode=OneWay}" TextWrapping="Wrap"
                                                                Style="{StaticResource CaptionTextBlockStyle}" />
                                                 </Border>
-                                                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
-                                                           Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
-                                                           Style="{StaticResource CaptionTextBlockStyle}" />
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Pending), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Converting), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Succeeded), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Failed), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
+                                                <Border Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                                                        Style="{StaticResource FileMetadataBorderStyle}"
+                                                        Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                                        Visibility="{x:Bind local:MainPage.ConversionStatusVisibility(Status, core:ConversionItemStatus.Skipped), Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind Details, Mode=OneWay}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                </Border>
                                             </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>

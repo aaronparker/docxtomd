@@ -19,6 +19,9 @@ public sealed partial class MainPage
     private bool HasBatch => batch.Items.Count > 0;
     private ConversionItem? SelectedConversion => ConversionList.SelectedItem as ConversionItem;
 
+    public static Visibility ConversionStatusVisibility(ConversionItemStatus status, ConversionItemStatus expected) =>
+        status == expected ? Visibility.Visible : Visibility.Collapsed;
+
     private sealed record InfoBarState(bool IsOpen, string Title, string Message, InfoBarSeverity Severity);
     private sealed record MarkdownWorkspaceState(
         MarkdownDocument? Document, string? SourcePath, string? PendingSourcePath,
