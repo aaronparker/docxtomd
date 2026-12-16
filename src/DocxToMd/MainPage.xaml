@@ -232,7 +232,7 @@
                             <Grid>
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}" />
+                                        BorderThickness="1" CornerRadius="8" />
                                 <ListView x:Name="ConversionList" SelectionMode="Single" Padding="4,6,4,6"
                                           HorizontalContentAlignment="Stretch" SelectionChanged="ConversionList_SelectionChanged"
                                           AutomationProperties.Name="Conversion list" AutomationProperties.AutomationId="ConversionList">
@@ -338,7 +338,8 @@
                             </Grid>
                         </Grid>
                         <TextBox x:Name="MarkdownText" IsReadOnly="True" AcceptsReturn="True"
-                                 TextWrapping="Wrap" FontFamily="Consolas" VerticalContentAlignment="Top" CornerRadius="4"
+                                 TextWrapping="Wrap" FontFamily="Consolas" VerticalContentAlignment="Top" CornerRadius="8"
+                                 BorderThickness="0" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                  SelectionHighlightColorWhenNotFocused="{ThemeResource TextControlSelectionHighlightColor}"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  TextChanged="MarkdownText_Changed"
@@ -352,30 +353,35 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
-                        <ScrollViewer x:Name="SourceDetails" Visibility="Collapsed"
-                                      VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch"
-                                      VerticalContentAlignment="Stretch" AutomationProperties.Name="Source document details">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        Padding="20" Spacing="8" MaxWidth="600">
-                                <Image Source="ms-appx:///icons/word/document.png" Width="128" Height="128"
-                                       HorizontalAlignment="Center" AutomationProperties.Name="Word document" />
-                                <TextBlock x:Name="SourceName" Style="{StaticResource SubtitleTextBlockStyle}"
-                                           TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="SourceName" />
-                                <TextBlock x:Name="SourceFolder" TextAlignment="Center" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="SourceFolder" />
-                                <TextBlock x:Name="SourceModified" TextAlignment="Center" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="SourceModified" />
-                                <TextBlock x:Name="SourceSize" TextAlignment="Center"
-                                           AutomationProperties.AutomationId="SourceSize" />
-                                <TextBlock Text="Conversion destination" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                           TextAlignment="Center" Margin="0,12,0,0" />
-                                <TextBlock x:Name="SourceDestination" TextAlignment="Center" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="SourceDestination" />
-                                <Button x:Name="ChangeSourceDestinationButton" Content="Change folder"
-                                        HorizontalAlignment="Center" Click="ChangeSourceDestination_Click"
-                                        AutomationProperties.AutomationId="ChangeSourceDestinationButton" />
-                            </StackPanel>
-                        </ScrollViewer>
+                        <Border x:Name="SourceDetails" Visibility="Collapsed" CornerRadius="8"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch"
+                                          VerticalContentAlignment="Stretch" AutomationProperties.Name="Source document details">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Padding="20" Spacing="8" MaxWidth="600">
+                                    <Image Source="ms-appx:///icons/word/document.png" Width="128" Height="128"
+                                           HorizontalAlignment="Center" AutomationProperties.Name="Word document" />
+                                    <TextBlock x:Name="SourceName" Style="{StaticResource SubtitleTextBlockStyle}"
+                                               TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.AutomationId="SourceName" />
+                                    <TextBlock x:Name="SourceFolder" TextAlignment="Center" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="SourceFolder" />
+                                    <TextBlock x:Name="SourceModified" TextAlignment="Center" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="SourceModified" />
+                                    <TextBlock x:Name="SourceSize" TextAlignment="Center"
+                                               AutomationProperties.AutomationId="SourceSize" />
+                                    <TextBlock Text="Conversion destination" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                               TextAlignment="Center" Margin="0,12,0,0" />
+                                    <TextBlock x:Name="SourceDestination" TextAlignment="Center" TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="SourceDestination" />
+                                    <Button x:Name="ChangeSourceDestinationButton" Content="Change folder"
+                                            HorizontalAlignment="Center" Click="ChangeSourceDestination_Click"
+                                            AutomationProperties.AutomationId="ChangeSourceDestinationButton" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                        <Border BorderBrush="{ThemeResource TextControlBorderBrush}"
+                                BorderThickness="1" CornerRadius="8"
+                                IsHitTestVisible="False" />
                     </Grid>
                     <controls:GridSplitter x:Name="PreviewSplitter" Grid.Row="1" Grid.Column="1" Width="12"
                                            HorizontalAlignment="Center" ResizeBehavior="BasedOnAlignment"
@@ -384,7 +390,7 @@
                     <Grid x:Name="PreviewPane" Grid.Row="1" Grid.Column="2" GotFocus="PreviewPane_GotFocus"
                           AutomationProperties.Name="Preview pane"
                           AutomationProperties.HelpText="Use F6 or Shift+F6 to move between panes.">
-                        <Border CornerRadius="4" BorderThickness="1"
+                        <Border CornerRadius="8" BorderThickness="1"
                                 BorderBrush="{ThemeResource TextControlBorderBrush}">
                             <Grid x:Name="PreviewContentHost">
                                 <Grid x:Name="FormattedPreview">
