@@ -201,6 +201,7 @@ public sealed partial class MainPage
                 Title = "Clear conversion list?",
                 Content = $"Remove all {batch.Items.Count} files from the conversion list? Source documents and saved outputs will not be deleted.",
                 PrimaryButtonText = "Clear list",
+                PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"],
                 CloseButtonText = "Cancel"
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
