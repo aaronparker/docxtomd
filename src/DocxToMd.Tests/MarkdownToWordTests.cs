@@ -244,8 +244,7 @@ public sealed class MarkdownToWordTests : IDisposable
 
     private async Task<string> CreateReferenceAsync(string extension)
     {
-        var sample = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-            "reference", "Lorem Ipsum document.docx"));
+        var sample = ReferenceFiles.GetPath("Lorem Ipsum document.docx");
         var path = Path.Combine(root, "reference-" + extension.TrimStart('.') + extension);
         var documentType = extension switch
         {

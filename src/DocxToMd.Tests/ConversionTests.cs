@@ -10,6 +10,7 @@ namespace DocxToMd.Tests;
 
 public sealed class ConversionTests : IDisposable
 {
+    private const string FirstTocEntryTitle = "Section 1: Lorem Ipsum Dolor";
     private readonly string root = Path.Combine(Path.GetTempPath(), "docxtomd-conversion-test-" + Guid.NewGuid());
     private readonly string pandoc;
 
@@ -27,24 +28,30 @@ public sealed class ConversionTests : IDisposable
     [Fact]
     public async Task ConvertsSavedWordTableOfContentsToNestedLinks()
     {
-        var source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-            "reference", "Lorem Ipsum document.docx"));
+        var source = ReferenceFiles.GetPath("Lorem Ipsum document.docx");
         var original = await File.ReadAllBytesAsync(source);
         using var result = await PandocConverter.ConvertAsync(pandoc, source, CancellationToken.None);
-        Assert.Contains("- [Purpose and Scope](#purpose-and-scope)", result.Text);
-        Assert.Contains("  - [Targeting model for mixed licensing](#targeting-model-for-mixed-licensing)", result.Text);
-        Assert.Contains("    - [Key actions](#key-actions-1)", result.Text);
-        Assert.DoesNotContain("[Purpose and Scope [1]", result.Text);
+        Assert.Contains($"- [{FirstTocEntryTitle}](#", result.Text);
+        Assert.Contains("  - [Consectetuer adipiscing", result.Text);
         Assert.DoesNotContain("DOCXTOMDTOC", result.Text);
         Assert.Empty(result.Warnings);
-        var toc = result.Text[..result.Text.IndexOf("\n# Purpose and Scope", StringComparison.Ordinal)];
+        var referenceMarkdown = await File.ReadAllTextAsync(ReferenceFiles.GetPath("Lorem Ipsum document.md"));
+        var expectedHeadings = Regex.Matches(referenceMarkdown, @"(?m)^#{1,6} .+$")
+            .Cast<Match>().Select(match => match.Value.TrimEnd('\r')).ToArray();
+        var actualHeadings = Regex.Matches(result.Text, @"(?m)^#{1,6} .+$")
+            .Cast<Match>().Select(match => match.Value.TrimEnd('\r'))
+            .Where(heading => heading != "# Table of Contents").ToArray();
+        Assert.Equal(expectedHeadings, actualHeadings);
+        var firstHeading = result.Text.IndexOf("\n# " + FirstTocEntryTitle, StringComparison.Ordinal);
+        Assert.True(firstHeading >= 0);
+        var toc = result.Text[..firstHeading];
         var links = Regex.Matches(toc, @"\]\(#([^)]+)\)");
-        Assert.Equal(22, links.Count);
+        Assert.Equal(expectedHeadings.Length, links.Count);
         Assert.DoesNotMatch(@"\[\d+\]\(#", toc);
         var preview = result.Render().PreviewBody;
         foreach (Match link in links)
             Assert.Contains($"id=\"{link.Groups[1].Value}\"", preview);
-        var firstList = Assert.IsType<ListBlock>(Markdown.Parse(result.Text).First());
+        var firstList = Markdown.Parse(result.Text).Descendants<ListBlock>().First();
         Assert.NotEmpty(firstList.Descendants<ListBlock>());
         Assert.Equal(original, await File.ReadAllBytesAsync(source));
     }
@@ -52,42 +59,39 @@ public sealed class ConversionTests : IDisposable
     [Fact]
     public async Task MissingTocTargetIsRetainedAsTextWithWarning()
     {
-        var copy = CopyExampleWithXml("missing-target.docx", (document, word) =>
+        var copy = CopyReferenceWithXml("missing-target.docx", (document, word) =>
         {
-            var link = document.Descendants(word + "hyperlink")
-                .First(element => IsPurposeTocLink(element, word));
+            var link = FindTocLink(document, word, FirstTocEntryTitle);
             link.SetAttributeValue(word + "anchor", "_TocMissing");
         });
 
         using var result = await PandocConverter.ConvertAsync(pandoc, copy, CancellationToken.None);
-        Assert.Contains("- Purpose and Scope", result.Text);
-        Assert.DoesNotContain("- [Purpose and Scope]", result.Text);
-        Assert.Contains("Purpose and Scope", result.Warnings);
-        Assert.Contains("- [Licensing](#licensing)", result.Text);
+        Assert.Contains($"- {FirstTocEntryTitle}", result.Text);
+        Assert.DoesNotContain($"- [{FirstTocEntryTitle}]", result.Text);
+        Assert.Contains(FirstTocEntryTitle, result.Warnings);
+        Assert.Contains("- [Section 2: Lorem Ipsum Dolor](#", result.Text);
     }
 
     [Fact]
     public async Task TocWithoutHyperlinksUsesPageReferenceBookmark()
     {
-        var copy = CopyExampleWithXml("toc-without-hyperlink.docx", (document, word) =>
+        var copy = CopyReferenceWithXml("toc-without-hyperlink.docx", (document, word) =>
         {
-            var link = document.Descendants(word + "hyperlink")
-                .First(element => IsPurposeTocLink(element, word));
+            var link = FindTocLink(document, word, FirstTocEntryTitle);
             link.ReplaceWith(link.Nodes().ToArray());
         });
 
         using var result = await PandocConverter.ConvertAsync(pandoc, copy, CancellationToken.None);
-        Assert.Contains("- [Purpose and Scope](#purpose-and-scope)", result.Text);
+        Assert.Contains($"- [{FirstTocEntryTitle}](#", result.Text);
         Assert.Empty(result.Warnings);
     }
 
     [Fact]
     public async Task ConvertsSimpleTocAndSimplePageReferenceFields()
     {
-        var copy = CopyExampleWithXml("simple-toc.docx", (document, word) =>
+        var copy = CopyReferenceWithXml("simple-toc.docx", (document, word) =>
         {
-            var link = document.Descendants(word + "hyperlink")
-                .First(element => IsPurposeTocLink(element, word));
+            var link = FindTocLink(document, word, FirstTocEntryTitle);
             var anchor = (string)link.Attribute(word + "anchor")!;
             var heading = FindTocHeading(document, word, anchor);
             var oldToc = document.Descendants(word + "instrText")
@@ -96,25 +100,24 @@ public sealed class ConversionTests : IDisposable
             heading.AddBeforeSelf(new XElement(word + "p",
                 new XElement(word + "pPr", new XElement(word + "pStyle", new XAttribute(word + "val", "TOC1"))),
                 new XElement(word + "fldSimple", new XAttribute(word + "instr", @" TOC \h "),
-                    new XElement(word + "r", new XElement(word + "t", "Purpose and Scope")),
+                    new XElement(word + "r", new XElement(word + "t", FirstTocEntryTitle)),
                     new XElement(word + "r", new XElement(word + "tab")),
                     new XElement(word + "fldSimple", new XAttribute(word + "instr", $@" PAGEREF {anchor} \h "),
                         new XElement(word + "r", new XElement(word + "t", "1"))))));
         });
 
         using var result = await PandocConverter.ConvertAsync(pandoc, copy, CancellationToken.None);
-        Assert.Contains("- [Purpose and Scope](#purpose-and-scope)", result.Text);
-        Assert.DoesNotContain("Scope 1", result.Text);
+        Assert.Contains($"- [{FirstTocEntryTitle}](#", result.Text);
+        Assert.DoesNotContain($"{FirstTocEntryTitle} 1", result.Text);
         Assert.Empty(result.Warnings);
     }
 
     [Fact]
     public async Task ParagraphWithTocStyleOutsideFieldIsNotConverted()
     {
-        var copy = CopyExampleWithXml("manual-toc.docx", (document, word) =>
+        var copy = CopyReferenceWithXml("manual-toc.docx", (document, word) =>
         {
-            var link = document.Descendants(word + "hyperlink")
-                .First(element => IsPurposeTocLink(element, word));
+            var link = FindTocLink(document, word, FirstTocEntryTitle);
             var anchor = (string)link.Attribute(word + "anchor")!;
             var heading = FindTocHeading(document, word, anchor);
             heading.AddBeforeSelf(new XElement(word + "p",
@@ -131,7 +134,7 @@ public sealed class ConversionTests : IDisposable
     [Fact]
     public async Task UnsupportedTocStructureIsPreservedWithWarning()
     {
-        var copy = CopyExampleWithXml("unsupported-toc.docx", (document, word) =>
+        var copy = CopyReferenceWithXml("unsupported-toc.docx", (document, word) =>
         {
             var instruction = document.Descendants(word + "instrText")
                 .First(element => element.Value.TrimStart().StartsWith("TOC ", StringComparison.Ordinal));
@@ -140,25 +143,25 @@ public sealed class ConversionTests : IDisposable
         });
 
         using var result = await PandocConverter.ConvertAsync(pandoc, copy, CancellationToken.None);
-        Assert.Contains("Purpose and Scope", result.Text);
+        Assert.Contains(FirstTocEntryTitle, result.Text);
         Assert.DoesNotContain("DOCXTOMDTOC", result.Text);
         Assert.Contains("field structure is unsupported", result.Warnings);
     }
 
-    private static bool IsPurposeTocLink(XElement link, XNamespace word) =>
-        ((string?)link.Attribute(word + "anchor"))?.StartsWith("_Toc", StringComparison.Ordinal) == true &&
-        string.Concat(link.Descendants(word + "t").Select(text => text.Value))
-            .TrimStart().StartsWith("Purpose and Scope", StringComparison.Ordinal);
+    private static XElement FindTocLink(XDocument document, XNamespace word, string title) =>
+        document.Descendants(word + "hyperlink").First(link =>
+            ((string?)link.Attribute(word + "anchor"))?.StartsWith("_Toc", StringComparison.Ordinal) == true &&
+            string.Concat(link.Descendants(word + "t").Select(text => text.Value))
+                .TrimStart().StartsWith(title, StringComparison.Ordinal));
 
     private static XElement FindTocHeading(XDocument document, XNamespace word, string anchor) =>
         document.Descendants(word + "p")
             .First(paragraph => paragraph.Descendants(word + "bookmarkStart")
                 .Any(bookmark => (string?)bookmark.Attribute(word + "name") == anchor));
 
-    private string CopyExampleWithXml(string name, Action<XDocument, XNamespace> edit)
+    private string CopyReferenceWithXml(string name, Action<XDocument, XNamespace> edit)
     {
-        var source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-            "reference", "Lorem Ipsum document.docx"));
+        var source = ReferenceFiles.GetPath("Lorem Ipsum document.docx");
         var copy = Path.Combine(root, name);
         File.Copy(source, copy);
         using var archive = ZipFile.Open(copy, ZipArchiveMode.Update);

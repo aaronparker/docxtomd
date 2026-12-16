@@ -22,4 +22,10 @@
     <ProjectReference Include="..\DocxToMd.Core\DocxToMd.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\..\reference\**\*"
+          Link="reference\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
