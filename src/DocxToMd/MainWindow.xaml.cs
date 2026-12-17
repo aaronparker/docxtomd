@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.Storage;
 using Windows.System;
@@ -75,6 +76,18 @@ public sealed partial class MainWindow : Window
         _page!.QueueRecentShortcut(arguments, redirectError);
     }
 
+    internal void QueueShellFiles(IReadOnlyList<string?> paths)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter &&
+            presenter.State == OverlappedPresenterState.Minimized)
+            presenter.Restore();
+        Activate();
+        _page!.QueueShellFiles(paths);
+    }
+
+    internal void QueueShellRegistrationError(Exception exception) =>
+        _page!.QueueShellRegistrationError(exception);
+
     public MainWindow()
     {
         InitializeComponent();
@@ -105,6 +118,38 @@ public sealed partial class MainWindow : Window
         UpdateSearchAvailability();
         RestoreWindowPlacement();
         AppWindow.Closing += (_, _) => SaveWindowPlacement();
+    }
+
+    private void Root_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            return;
+        }
+
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = "Open with DocxToMd";
+        e.DragUIOverride.IsCaptionVisible = true;
+        e.DragUIOverride.IsGlyphVisible = true;
+    }
+
+    private async void Root_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            await _page!.HandleDroppedFilesAsync([]);
+            return;
+        }
+
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            var paths = items.Select(item => item is StorageFile ? item.Path : null).ToArray();
+            await _page!.HandleDroppedFilesAsync(paths);
+        }
+        catch (Exception ex) { _page!.ReportExternalFileError(ex); }
     }
 
     private void UpdateMinimumWindowWidth(double scale)

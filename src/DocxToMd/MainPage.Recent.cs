@@ -1,3 +1,4 @@
+using DocxToMd.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage;
@@ -10,8 +11,12 @@ namespace DocxToMd;
 public sealed partial class MainPage
 {
     private readonly Queue<(string Arguments, Exception? RedirectError)> pendingRecentShortcuts = new();
+    private readonly Queue<string?[]> pendingShellFiles = new();
     private bool recentShortcutsReady;
+    private bool shellFilesReady;
     private bool processingRecentShortcut;
+    private bool processingShellFiles;
+    private Exception? pendingShellRegistrationError;
 
     internal void QueueRecentShortcut(string arguments, Exception? redirectError)
     {
@@ -19,9 +24,21 @@ public sealed partial class MainPage
         ProcessRecentShortcuts();
     }
 
+    internal void QueueShellFiles(IReadOnlyList<string?> paths)
+    {
+        pendingShellFiles.Enqueue(paths.ToArray());
+        ProcessShellFiles();
+    }
+
+    internal void QueueShellRegistrationError(Exception exception)
+    {
+        pendingShellRegistrationError = exception;
+        ProcessShellFiles();
+    }
+
     private async void ProcessRecentShortcuts()
     {
-        if (!recentShortcutsReady || processingRecentShortcut || loading || transitioning ||
+        if (!recentShortcutsReady || processingRecentShortcut || processingShellFiles || loading || transitioning ||
             pendingRecentShortcuts.Count == 0) return;
         processingRecentShortcut = true;
         try
@@ -41,7 +58,110 @@ public sealed partial class MainPage
             }
         }
         catch (Exception ex) { ShowError("Could not open the recent document", ex); }
-        finally { processingRecentShortcut = false; }
+        finally
+        {
+            processingRecentShortcut = false;
+            ProcessShellFiles();
+        }
+    }
+
+    private async void ProcessShellFiles()
+    {
+        if (!shellFilesReady || processingShellFiles || processingRecentShortcut || loading || transitioning ||
+            pendingShellFiles.Count == 0 && pendingShellRegistrationError is null) return;
+        processingShellFiles = true;
+        try
+        {
+            while (pendingShellFiles.Count > 0 && !loading && !transitioning)
+                await OpenIncomingFilesAsync(pendingShellFiles.Dequeue());
+
+            if (pendingShellRegistrationError is { } exception)
+            {
+                pendingShellRegistrationError = null;
+                ShowExternalFileError("Could not register file associations", exception);
+            }
+        }
+        finally
+        {
+            processingShellFiles = false;
+            ProcessRecentShortcuts();
+            if (pendingShellFiles.Count > 0 || pendingShellRegistrationError is not null)
+                ProcessShellFiles();
+        }
+    }
+
+    internal Task HandleDroppedFilesAsync(IReadOnlyList<string?> paths) => OpenIncomingFilesAsync(paths);
+
+    internal void ReportExternalFileError(Exception exception) =>
+        ShowExternalFileError("Could not read the dropped files", exception);
+
+    private void ShowExternalFileInformation(string title, string message)
+    {
+        ShowExternalFileStatus();
+        ShowInformation(title, message);
+    }
+
+    private void ShowExternalFileError(string title, Exception exception)
+    {
+        ShowExternalFileStatus();
+        ShowError(title, exception);
+    }
+
+    private void ShowExternalFileStatus()
+    {
+        if (Settings.Visibility == Visibility.Visible)
+            Navigation.SelectedItem = isConvertPage ? ConvertNav : WorkspaceNav;
+        HideRecent();
+    }
+
+    private async Task OpenIncomingFilesAsync(IReadOnlyList<string?> paths)
+    {
+        if (!IncomingDocument.TryCreate(paths, out var incoming, out var validationError))
+        {
+            ShowExternalFileInformation("Could not open the selected item", validationError);
+            return;
+        }
+
+        if (loading || transitioning)
+        {
+            ShowExternalFileInformation(
+                "Could not open the document", "Finish the current operation before opening another file.");
+            return;
+        }
+
+        HideRecent();
+        transitioning = true;
+        UpdateCommands();
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(incoming.Path);
+            if (!await StopConversionForTransitionAsync()) return;
+
+            if (Settings.Visibility == Visibility.Visible)
+                Navigation.SelectedItem = isConvertPage && incoming.Kind == IncomingDocumentKind.Word
+                    ? ConvertNav : WorkspaceNav;
+            else if (isConvertPage && incoming.Kind == IncomingDocumentKind.Markdown)
+                Navigation.SelectedItem = WorkspaceNav;
+
+            if (isConvertPage && incoming.Kind == IncomingDocumentKind.Word)
+            {
+                AddBatchSources(new[] { file.Path });
+                return;
+            }
+
+            if (!await ConfirmUnsavedAsync()) return;
+
+            SetLoading(true, "Opening document...");
+            await OpenSelectedFileAsync(file);
+        }
+        catch (Exception ex) { ShowExternalFileError("Could not open the document", ex); }
+        finally
+        {
+            transitioning = false;
+            SetLoading(false);
+            ProcessRecentShortcuts();
+            ProcessShellFiles();
+        }
     }
 
     private async void UpdateRecentJumpList()

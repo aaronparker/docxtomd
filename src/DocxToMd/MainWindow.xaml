@@ -12,7 +12,12 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid KeyboardAcceleratorPlacementMode="Hidden">
+    <Grid
+        AllowDrop="True"
+        Background="Transparent"
+        DragOver="Root_DragOver"
+        Drop="Root_Drop"
+        KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="Find_Invoked" />
         </Grid.KeyboardAccelerators>

@@ -11,6 +11,8 @@ On the **Markdown** page, open a `.md` or `.markdown` file to view the source an
 
 Open one `.docx` file on Markdown to convert it to an editable Markdown result. For multiple files, select the **Convert** page and use **Add files** or **Add folder** to populate the conversion list. Each row shows the source path, modification date, file size, status, and output destination. Select **Convert** to convert and save pending files; selecting files never starts conversion.
 
+Drop a single `.docx`, `.md`, or `.markdown` file onto the app to open it. You can also launch `DocxToMd.exe` with one file path. The app rejects multiple or unsupported dropped files without opening any of them, and prompts to Save, Discard, or Cancel when the current Markdown result has unsaved edits. MSIX builds register these file types in the package manifest; ZIP builds register for per-user file activation when launched. Windows controls the default-app choice.
+
 Use **Reload file** to refresh a Markdown document after it changes outside the app.
 Switching between Markdown and Convert retains each page's document or conversion list. Navigation is unavailable while a conversion is running.
 

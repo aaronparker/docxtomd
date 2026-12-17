@@ -73,6 +73,25 @@ public partial class App : Application
         var arguments = activation.Kind == ExtendedActivationKind.Launch &&
             activation.Data is ILaunchActivatedEventArgs launch ? launch.Arguments : "";
         var isRecentShortcut = RecentShortcut.IsShortcut(arguments);
+        string?[] shellFiles = activation.Kind switch
+        {
+            ExtendedActivationKind.File when activation.Data is IFileActivatedEventArgs fileActivation =>
+                fileActivation.Files.Select(file => (string?)file.Path).ToArray(),
+            ExtendedActivationKind.Launch when !isRecentShortcut =>
+                GetCommandLineFileArguments(arguments).Select(path => (string?)path).ToArray(),
+            _ => []
+        };
+        Exception? registrationError = null;
+        if (!AppSettings.HasPackageIdentity)
+        {
+            try
+            {
+                ActivationRegistrationManager.RegisterForFileTypeActivation(
+                    [".docx", ".md", ".markdown"], string.Empty, "DocxToMd", ["open"], string.Empty);
+            }
+            catch (Exception ex) { registrationError = ex; }
+        }
+
         Exception? redirectError = null;
         if (AppSettings.HasPackageIdentity && isRecentShortcut)
         {
@@ -100,11 +119,29 @@ public partial class App : Application
             windowActivityView = windowActivity.CreateViewAccessor(0, sizeof(long));
             instance.Activated += (_, activationArgs) =>
             {
+                if (activationArgs.Kind == ExtendedActivationKind.File &&
+                    activationArgs.Data is IFileActivatedEventArgs fileActivation)
+                {
+                    var paths = fileActivation.Files.Select(file => (string?)file.Path).ToArray();
+                    if (!DispatcherQueue.TryEnqueue(() => ((MainWindow)Window).QueueShellFiles(paths)))
+                        System.Diagnostics.Debug.WriteLine("Could not dispatch a file activation.");
+                    return;
+                }
+
                 if (activationArgs.Kind != ExtendedActivationKind.Launch ||
-                    activationArgs.Data is not ILaunchActivatedEventArgs redirected ||
-                    !RecentShortcut.IsShortcut(redirected.Arguments)) return;
-                if (!DispatcherQueue.TryEnqueue(() => ((MainWindow)Window).OpenRecentShortcut(redirected.Arguments)))
-                    System.Diagnostics.Debug.WriteLine("Could not dispatch a recent-document activation.");
+                    activationArgs.Data is not ILaunchActivatedEventArgs redirected) return;
+                if (RecentShortcut.IsShortcut(redirected.Arguments))
+                {
+                    if (!DispatcherQueue.TryEnqueue(() => ((MainWindow)Window).OpenRecentShortcut(redirected.Arguments)))
+                        System.Diagnostics.Debug.WriteLine("Could not dispatch a recent-document activation.");
+                    return;
+                }
+
+                var commandLinePaths = GetCommandLineFileArguments(redirected.Arguments);
+                if (commandLinePaths.Length > 0 &&
+                    !DispatcherQueue.TryEnqueue(() => ((MainWindow)Window).QueueShellFiles(
+                        commandLinePaths.Select(path => (string?)path).ToArray())))
+                    System.Diagnostics.Debug.WriteLine("Could not dispatch a command-line file activation.");
             };
             Window = new MainWindow();
             Window.Activated += (_, eventArgs) =>
@@ -121,7 +158,25 @@ public partial class App : Application
         else
             Window = new MainWindow();
         Window.Activate();
+        if (shellFiles.Length > 0)
+            ((MainWindow)Window).QueueShellFiles(shellFiles);
+        if (registrationError is not null)
+            ((MainWindow)Window).QueueShellRegistrationError(registrationError);
         if (isRecentShortcut)
             ((MainWindow)Window).OpenRecentShortcut(arguments, redirectError);
+    }
+
+    private static string[] GetCommandLineFileArguments(string activationArguments)
+    {
+        if (AppSettings.HasPackageIdentity)
+            return string.IsNullOrWhiteSpace(activationArguments)
+                ? []
+                : [activationArguments.Trim().Trim('"')];
+
+        var processArguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if (processArguments.Length > 0) return processArguments;
+        return string.IsNullOrWhiteSpace(activationArguments)
+            ? []
+            : [activationArguments.Trim().Trim('"')];
     }
 }
