@@ -4,6 +4,9 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.Windows.AppLifecycle;
+using System.IO.MemoryMappedFiles;
+using Windows.ApplicationModel.Activation;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -15,6 +18,21 @@ namespace DocxToMd;
 /// </summary>
 public partial class App : Application
 {
+    private const string InstancePrefix = "DocxToMd-window-";
+    private const string ActivityPrefix = @"Local\DocxToMd.WindowActivity.";
+    private MemoryMappedFile? windowActivity;
+    private MemoryMappedViewAccessor? windowActivityView;
+
+    private static long GetWindowActivity(string key)
+    {
+        try
+        {
+            using var memory = MemoryMappedFile.OpenExisting(ActivityPrefix + key, MemoryMappedFileRights.Read);
+            using var view = memory.CreateViewAccessor(0, sizeof(long), MemoryMappedFileAccess.Read);
+            return view.ReadInt64(0);
+        }
+        catch (FileNotFoundException) { return 0; }
+    }
     /// <summary>
     /// The main application window. Use <c>App.Window</c> from any class that needs
     /// the window reference (for dialogs, pickers, interop, etc.).
@@ -48,10 +66,62 @@ public partial class App : Application
     /// Invoked when the application is launched.
     /// </summary>
     /// <param name="args">Details about the launch request and process.</param>
-    protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        Window = new MainWindow();
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+        var arguments = activation.Kind == ExtendedActivationKind.Launch &&
+            activation.Data is ILaunchActivatedEventArgs launch ? launch.Arguments : "";
+        var isRecentShortcut = RecentShortcut.IsShortcut(arguments);
+        Exception? redirectError = null;
+        if (AppSettings.HasPackageIdentity && isRecentShortcut)
+        {
+            var target = AppInstance.GetInstances()
+                .Where(instance => instance.Key.StartsWith(InstancePrefix, StringComparison.Ordinal))
+                .OrderByDescending(instance => GetWindowActivity(instance.Key))
+                .FirstOrDefault();
+            if (target is not null)
+            {
+                try
+                {
+                    await target.RedirectActivationToAsync(activation);
+                    Exit();
+                    return;
+                }
+                catch (Exception ex) { redirectError = ex; }
+            }
+        }
+
+        if (AppSettings.HasPackageIdentity)
+        {
+            var key = InstancePrefix + Environment.ProcessId;
+            var instance = AppInstance.FindOrRegisterForKey(key);
+            windowActivity = MemoryMappedFile.CreateNew(ActivityPrefix + key, sizeof(long));
+            windowActivityView = windowActivity.CreateViewAccessor(0, sizeof(long));
+            instance.Activated += (_, activationArgs) =>
+            {
+                if (activationArgs.Kind != ExtendedActivationKind.Launch ||
+                    activationArgs.Data is not ILaunchActivatedEventArgs redirected ||
+                    !RecentShortcut.IsShortcut(redirected.Arguments)) return;
+                if (!DispatcherQueue.TryEnqueue(() => ((MainWindow)Window).OpenRecentShortcut(redirected.Arguments)))
+                    System.Diagnostics.Debug.WriteLine("Could not dispatch a recent-document activation.");
+            };
+            Window = new MainWindow();
+            Window.Activated += (_, eventArgs) =>
+            {
+                if (eventArgs.WindowActivationState != WindowActivationState.Deactivated)
+                    windowActivityView.Write(0, DateTime.UtcNow.Ticks);
+            };
+            Window.Closed += (_, _) =>
+            {
+                windowActivityView.Dispose();
+                windowActivity.Dispose();
+            };
+        }
+        else
+            Window = new MainWindow();
         Window.Activate();
+        if (isRecentShortcut)
+            ((MainWindow)Window).OpenRecentShortcut(arguments, redirectError);
     }
 }

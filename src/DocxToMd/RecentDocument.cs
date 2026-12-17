@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace DocxToMd;
 
@@ -34,6 +36,21 @@ internal static class RecentHistory
             entries.Insert(0, new RecentDocument(fullPath, time));
             if (entries.Count > 20) entries.RemoveRange(20, entries.Count - 20);
         }
+
         return entries;
     }
+}
+
+internal static class RecentShortcut
+{
+    private const string Prefix = "--recent-document=";
+
+    internal static string Arguments(string path) =>
+        Prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.IO.Path.GetFullPath(path).ToUpperInvariant())));
+
+    internal static bool IsShortcut(string arguments) =>
+        arguments.StartsWith(Prefix, StringComparison.Ordinal);
+
+    internal static RecentDocument? Find(string arguments, IEnumerable<RecentDocument> entries) =>
+        entries.FirstOrDefault(entry => string.Equals(Arguments(entry.Path), arguments, StringComparison.Ordinal));
 }

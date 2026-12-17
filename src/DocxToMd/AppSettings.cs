@@ -9,6 +9,7 @@ internal static class AppSettings
     private const int ErrorInsufficientBuffer = 122;
     private const int AppModelErrorNoPackage = 15700;
 
+    internal static bool HasPackageIdentity { get; private set; }
     internal static IPropertySet Values { get; } = CreateValues();
 
     internal static object? GetValue(string key) =>
@@ -29,6 +30,7 @@ internal static class AppSettings
     {
         uint length = 0;
         var result = GetCurrentPackageFullName(ref length, nint.Zero);
+        HasPackageIdentity = result == ErrorInsufficientBuffer;
         return result switch
         {
             ErrorInsufficientBuffer => Windows.Storage.ApplicationData.Current.LocalSettings.Values,

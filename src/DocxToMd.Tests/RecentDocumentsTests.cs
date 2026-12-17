@@ -41,4 +41,20 @@ public class RecentDocumentsTests
         Assert.Equal(new[] { "LastUsed", "Path" },
             json.RootElement.EnumerateObject().Select(property => property.Name).Order().ToArray());
     }
+
+    [Fact]
+    public void ShortcutResolvesTheCurrentHistoryWithoutExposingThePath()
+    {
+        var path = Path.GetFullPath("A document \u00e9.md");
+        var entry = new RecentDocument(path, DateTimeOffset.UtcNow);
+        var arguments = RecentShortcut.Arguments(path);
+
+        Assert.True(RecentShortcut.IsShortcut(arguments));
+        Assert.DoesNotContain(path, arguments, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(entry, RecentShortcut.Find(arguments, [entry]));
+        Assert.Equal(arguments, RecentShortcut.Arguments(path.ToUpperInvariant()));
+        Assert.Null(RecentShortcut.Find(arguments, []));
+        Assert.Null(RecentShortcut.Find("--recent-document=invalid", [entry]));
+        Assert.False(RecentShortcut.IsShortcut(""));
+    }
 }
