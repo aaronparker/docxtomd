@@ -61,6 +61,7 @@ public sealed partial class MainPage : Page
     internal void RevealSearchMatch(int offset, int length)
     {
         Navigation.SelectedItem = WorkspaceNav;
+        if (RecentPane.Visibility == Visibility.Visible) HideRecent();
         if (compactPreviewLayout) CombinedTabs.SelectedItem = DocumentTab;
         var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) as Control;
         MarkdownText.Focus(FocusState.Programmatic);
@@ -122,6 +123,9 @@ public sealed partial class MainPage : Page
                 savingPaneSplitOnClose = true;
             }
             if (App.Window.Content is FrameworkElement root) root.RequestedTheme = RequestedTheme;
+            recentShortcutsReady = true;
+            ProcessRecentShortcuts();
+            UpdateRecentJumpList();
             await InitializePreviewAsync();
         };
     }
@@ -296,7 +300,10 @@ public sealed partial class MainPage : Page
 
     private void PaneNavigation_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        Control leftTarget = isConvertPage ? ConversionList : pendingSourcePath is null ? MarkdownText :
+        var historyVisible = RecentPane.Visibility == Visibility.Visible;
+        Control historyFallback = compactPreviewLayout ? DocumentTab : DocumentHeadingTab;
+        Control leftTarget = historyVisible ? RecentList.Items.Count > 0 ? RecentList : historyFallback :
+            isConvertPage ? ConversionList : pendingSourcePath is null ? MarkdownText :
             conversionCancellation is null ? ChangeSourceDestinationButton : CancelButton;
         Control[] targets = Settings.Visibility == Visibility.Visible
             ? [WorkspaceNav, ThemePicker]
@@ -318,6 +325,8 @@ public sealed partial class MainPage : Page
         var next = current < 0 ? (backwards ? targets.Length - 1 : 0)
             : (current + (backwards ? -1 : 1) + targets.Length) % targets.Length;
         args.Handled = targets[next].Focus(FocusState.Keyboard);
+        if (!args.Handled && historyVisible && ReferenceEquals(targets[next], RecentList))
+            args.Handled = historyFallback.Focus(FocusState.Keyboard);
     }
 
     private void Theme_SelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -509,6 +518,7 @@ public sealed partial class MainPage : Page
     private async Task OpenDocumentAsync()
     {
         if (loading || transitioning || isConvertPage) return;
+        HideRecent();
         transitioning = true;
         UpdateCommands();
         var picker = new FileOpenPicker();
@@ -522,23 +532,29 @@ public sealed partial class MainPage : Page
             SetLoading(true, "Choosing a document...");
             var file = await picker.PickSingleFileAsync();
             if (file is null || !await ConfirmUnsavedAsync()) return;
-            if (System.IO.Path.GetExtension(file.Path).Equals(".docx", StringComparison.OrdinalIgnoreCase))
-            {
-                var properties = await file.GetBasicPropertiesAsync();
-                ShowSourceDetails(file.Path, properties.DateModified.LocalDateTime, properties.Size);
-            }
-            else
-            {
-                await LoadAsync(file.Path);
-                ReleaseResult();
-                sourcePath = null;
-                HideSourceDetails();
-            }
-            SelectDocumentForNewFile();
+            await OpenSelectedFileAsync(file);
         }
-            catch (Exception ex) { ShowError("Could not open the document", ex); }
-            finally { transitioning = false; SetLoading(false); }
+        catch (Exception ex) { ShowError("Could not open the document", ex); }
+        finally { transitioning = false; SetLoading(false); }
+    }
+
+    private async Task OpenSelectedFileAsync(StorageFile file)
+    {
+        if (System.IO.Path.GetExtension(file.Path).Equals(".docx", StringComparison.OrdinalIgnoreCase))
+        {
+            var properties = await file.GetBasicPropertiesAsync();
+            ShowSourceDetails(file.Path, properties.DateModified.LocalDateTime, properties.Size);
         }
+        else
+        {
+            await LoadAsync(file.Path);
+            ReleaseResult();
+            sourcePath = null;
+            HideSourceDetails();
+        }
+        SelectDocumentForNewFile();
+        RecordRecent(file.Path);
+    }
 
         private void ShowSourceDetails(string path, DateTime modified, ulong size)
         {
@@ -720,6 +736,7 @@ public sealed partial class MainPage : Page
             ? Visibility.Visible : Visibility.Collapsed;
         CompactReadOnlyIndicator.Visibility = ReadOnlyIndicator.Visibility;
         SearchContentChanged?.Invoke(false);
+        ProcessRecentShortcuts();
     }
 
     private void SelectDocumentForNewFile()
@@ -945,6 +962,7 @@ public sealed partial class MainPage : Page
             var cleanupWarning = await WordResultSaver.SaveAsync(
                 next.OutputPath, source.Path, destination, snapshot, token);
             ShowWordResultSaved(destination, next.Warnings, cleanupWarning);
+            RecordRecent(source.Path, destination);
         }
         catch (OperationCanceledException)
         {
@@ -1045,6 +1063,7 @@ public sealed partial class MainPage : Page
             }
 
             var convertedText = next.Text;
+            RecordRecent(path);
             var warnings = next.Warnings;
             var previous = result;
             previewTimer.Stop();
@@ -1251,6 +1270,7 @@ public sealed partial class MainPage : Page
                 await ResultSaver.SaveAsync(target, activeDestination, snapshot, cancellationToken);
                 ErrorBar.IsOpen = false;
                 UpdateStatus();
+                RecordRecent(activeDestination);
                 return true;
             }
             catch (OutputChangedException) when (changeRetries++ < 3)

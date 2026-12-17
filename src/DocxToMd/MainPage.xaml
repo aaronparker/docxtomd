@@ -41,6 +41,19 @@
                 </Grid.RowDefinitions>
                 <CommandBar x:Name="WorkspaceCommands" DefaultLabelPosition="Right"
                             IsDynamicOverflowEnabled="True">
+                    <CommandBar.Content>
+                        <CommandBar DefaultLabelPosition="Right" OverflowButtonVisibility="Collapsed"
+                                    IsDynamicOverflowEnabled="False" HorizontalAlignment="Left"
+                                    Background="Transparent">
+                            <AppBarButton x:Name="RecentToggle" Label="Show recent documents"
+                                          Click="RecentToggle_Click"
+                                          AutomationProperties.AutomationId="RecentToggle">
+                                <AppBarButton.Icon>
+                                    <FontIcon Glyph="&#xE81C;" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                                </AppBarButton.Icon>
+                            </AppBarButton>
+                        </CommandBar>
+                    </CommandBar.Content>
                     <CommandBar.PrimaryCommands>
                         <AppBarButton x:Name="OpenButton" Label="Open" Icon="OpenFile" Click="Open_Click"
                                       DynamicOverflowOrder="4" AutomationProperties.AcceleratorKey="Ctrl+O"
@@ -228,6 +241,8 @@
                     <Grid x:Name="MarkdownPane" Grid.Row="1" Grid.Column="0" GotFocus="DocumentPane_GotFocus"
                           AutomationProperties.Name="Document pane"
                           AutomationProperties.HelpText="Use F6 or Shift+F6 to move between panes.">
+                        <Grid>
+                        <Grid x:Name="DocumentContent">
                         <Grid x:Name="ConversionListPane" Visibility="Collapsed" RowSpacing="8">
                             <Grid>
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -381,6 +396,56 @@
                         <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                 BorderThickness="1" CornerRadius="8"
                                 IsHitTestVisible="False" />
+                        </Grid>
+                        <Grid x:Name="RecentPane" Visibility="Collapsed"
+                              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                              Padding="8" RowSpacing="8">
+                            <Grid>
+                                <ListView x:Name="RecentList" IsItemClickEnabled="True" SelectionMode="None"
+                                          ItemClick="RecentList_ItemClick" HorizontalContentAlignment="Stretch"
+                                          AutomationProperties.Name="Recent documents"
+                                          AutomationProperties.AutomationId="RecentList">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="local:RecentDocument">
+                                            <Grid ColumnSpacing="12" Padding="4,8,4,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Image Source="{x:Bind Icon, Mode=OneTime}" Width="32" Height="32"
+                                                       VerticalAlignment="Top" AutomationProperties.AccessibilityView="Raw" />
+                                                <StackPanel Grid.Column="1" Spacing="3">
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneTime}" TextWrapping="Wrap"
+                                                               Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                    <TextBlock Text="{x:Bind Folder, Mode=OneTime}" TextWrapping="Wrap"
+                                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="4">
+                                                        <Border Style="{StaticResource FileMetadataBorderStyle}">
+                                                            <TextBlock Text="{x:Bind FileType, Mode=OneTime}" TextWrapping="Wrap"
+                                                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource FileMetadataBorderStyle}">
+                                                            <TextBlock Text="{x:Bind LastUsedText, Mode=OneTime}" TextWrapping="Wrap"
+                                                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                                                        </Border>
+                                                    </controls:WrapPanel>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                                <StackPanel x:Name="RecentEmpty" Spacing="8"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Visibility="Collapsed" IsHitTestVisible="False">
+                                    <Image Source="ms-appx:///icons/documents-tray.png" Width="128" Height="128"
+                                           HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock Text="No recent documents." FontSize="12"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               TextAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                        </Grid>
                     </Grid>
                     <controls:GridSplitter x:Name="PreviewSplitter" Grid.Row="1" Grid.Column="1" Width="12"
                                            HorizontalAlignment="Center" ResizeBehavior="BasedOnAlignment"
@@ -511,6 +576,14 @@
                                          AutomationProperties.AutomationId="ReferenceDocumentPath" />
                             </Grid>
                         </controls:SettingsCard.Description>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Recent documents"
+                                           Description="Remove the recent documents history without deleting files.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE81C;" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Button Content="Clear history" Click="ClearRecent_Click"
+                                AutomationProperties.AutomationId="ClearRecent" />
                     </controls:SettingsCard>
                     <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="1,30,0,6" />
                     <controls:SettingsCard Header="DocxToMd">

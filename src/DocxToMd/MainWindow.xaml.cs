@@ -66,6 +66,15 @@ public sealed partial class MainWindow : Window
     private string _searchText = "";
     private bool _hasSearchableMarkdown;
 
+    internal void OpenRecentShortcut(string arguments, Exception? redirectError = null)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter &&
+            presenter.State == OverlappedPresenterState.Minimized)
+            presenter.Restore();
+        Activate();
+        _page!.QueueRecentShortcut(arguments, redirectError);
+    }
+
     public MainWindow()
     {
         InitializeComponent();
