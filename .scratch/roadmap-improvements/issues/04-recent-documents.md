@@ -1,6 +1,6 @@
 # Add recent documents and conversion history
 
-Status: open
+Status: resolved
 
 ## Problem
 
