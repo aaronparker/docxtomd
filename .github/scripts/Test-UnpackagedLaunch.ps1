@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $exe = (Resolve-Path (Join-Path $PublishDirectory 'DocxToMd.exe')).Path
-$testFile = Join-Path $env:TEMP "DocxToMd activation $([guid]::NewGuid().ToString('N')).markdown"
+$testFile = Join-Path (Split-Path $exe) "DocxToMd activation $([guid]::NewGuid().ToString('N')).markdown"
 [IO.File]::WriteAllText($testFile, "# File activation smoke test")
 
 function Test-UnpackagedLaunch {
@@ -75,7 +75,9 @@ function Test-UnpackagedLaunch {
 try {
     Test-UnpackagedLaunch -Arguments @() -ExpectedStatusText ''
     Test-UnpackagedLaunch -Arguments @("`"$testFile`"") -ExpectedStatusText (Split-Path $testFile -Leaf)
-    Write-Output 'Unpackaged startup, command-line file opening, and shutdown succeeded.'
+    $relativePath = ".\$([IO.Path]::GetFileName($testFile))"
+    Test-UnpackagedLaunch -Arguments @("`"$relativePath`"") -ExpectedStatusText (Split-Path $testFile -Leaf)
+    Write-Output 'Unpackaged startup, absolute and relative command-line file opening, and shutdown succeeded.'
     $global:LASTEXITCODE = 0
 }
 finally {

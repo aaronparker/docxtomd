@@ -5,7 +5,9 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.Windows.AppLifecycle;
+using System.ComponentModel;
 using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
 using Windows.ApplicationModel.Activation;
 
 // To learn more about WinUI, the WinUI project structure,
@@ -22,6 +24,12 @@ public partial class App : Application
     private const string ActivityPrefix = @"Local\DocxToMd.WindowActivity.";
     private MemoryMappedFile? windowActivity;
     private MemoryMappedViewAccessor? windowActivityView;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CommandLineToArgvW(string commandLine, out int argumentCount);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint LocalFree(nint memory);
 
     private static long GetWindowActivity(string key)
     {
@@ -73,14 +81,21 @@ public partial class App : Application
         var arguments = activation.Kind == ExtendedActivationKind.Launch &&
             activation.Data is ILaunchActivatedEventArgs launch ? launch.Arguments : "";
         var isRecentShortcut = RecentShortcut.IsShortcut(arguments);
-        string?[] shellFiles = activation.Kind switch
+        string?[] incomingFilePaths = [];
+        Exception? commandLineError = null;
+        try
         {
-            ExtendedActivationKind.File when activation.Data is IFileActivatedEventArgs fileActivation =>
-                fileActivation.Files.Select(file => (string?)file.Path).ToArray(),
-            ExtendedActivationKind.Launch when !isRecentShortcut =>
-                GetCommandLineFileArguments(arguments).Select(path => (string?)path).ToArray(),
-            _ => []
-        };
+            incomingFilePaths = activation.Kind switch
+            {
+                ExtendedActivationKind.File when activation.Data is IFileActivatedEventArgs fileActivation =>
+                    fileActivation.Files.Select(file => (string?)file.Path).ToArray(),
+                ExtendedActivationKind.Launch when !isRecentShortcut =>
+                    GetCommandLineFileArguments(arguments).Select(path => (string?)path).ToArray(),
+                _ => []
+            };
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidDataException) { commandLineError = ex; }
+
         Exception? registrationError = null;
         if (!AppSettings.HasPackageIdentity)
         {
@@ -137,7 +152,15 @@ public partial class App : Application
                     return;
                 }
 
-                var commandLinePaths = GetCommandLineFileArguments(redirected.Arguments);
+                string[] commandLinePaths;
+                try { commandLinePaths = GetCommandLineFileArguments(redirected.Arguments); }
+                catch (Exception ex) when (ex is Win32Exception or InvalidDataException)
+                {
+                    if (!DispatcherQueue.TryEnqueue(() => ((MainWindow)Window).QueueShellError(
+                        "Could not parse the command-line file paths", ex)))
+                        System.Diagnostics.Debug.WriteLine("Could not dispatch a command-line parsing error.");
+                    return;
+                }
                 if (commandLinePaths.Length > 0 &&
                     !DispatcherQueue.TryEnqueue(() => ((MainWindow)Window).QueueShellFiles(
                         commandLinePaths.Select(path => (string?)path).ToArray())))
@@ -158,25 +181,40 @@ public partial class App : Application
         else
             Window = new MainWindow();
         Window.Activate();
-        if (shellFiles.Length > 0)
-            ((MainWindow)Window).QueueShellFiles(shellFiles);
+        if (incomingFilePaths.Length > 0)
+            ((MainWindow)Window).QueueShellFiles(incomingFilePaths);
+        if (commandLineError is not null)
+            ((MainWindow)Window).QueueShellError("Could not parse the command-line file paths", commandLineError);
         if (registrationError is not null)
-            ((MainWindow)Window).QueueShellRegistrationError(registrationError);
+            ((MainWindow)Window).QueueShellError("Could not register file associations", registrationError);
         if (isRecentShortcut)
             ((MainWindow)Window).OpenRecentShortcut(arguments, redirectError);
     }
 
     private static string[] GetCommandLineFileArguments(string activationArguments)
     {
-        if (AppSettings.HasPackageIdentity)
-            return string.IsNullOrWhiteSpace(activationArguments)
-                ? []
-                : [activationArguments.Trim().Trim('"')];
+        if (!AppSettings.HasPackageIdentity)
+        {
+            var processArguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            if (processArguments.Length > 0) return processArguments;
+        }
 
-        var processArguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
-        if (processArguments.Length > 0) return processArguments;
-        return string.IsNullOrWhiteSpace(activationArguments)
-            ? []
-            : [activationArguments.Trim().Trim('"')];
+        if (string.IsNullOrWhiteSpace(activationArguments)) return [];
+        var argv = CommandLineToArgvW($"DocxToMd.exe {activationArguments}", out var argumentCount);
+        if (argv == nint.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not parse the command-line file paths.");
+
+        try
+        {
+            var filePaths = new string[argumentCount - 1];
+            for (var index = 1; index < argumentCount; index++)
+            {
+                var argument = Marshal.ReadIntPtr(argv, index * IntPtr.Size);
+                filePaths[index - 1] = Marshal.PtrToStringUni(argument)
+                    ?? throw new InvalidDataException("A command-line file path could not be read.");
+            }
+            return filePaths;
+        }
+        finally { _ = LocalFree(argv); }
     }
 }

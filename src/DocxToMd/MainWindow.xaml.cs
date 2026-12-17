@@ -85,8 +85,8 @@ public sealed partial class MainWindow : Window
         _page!.QueueShellFiles(paths);
     }
 
-    internal void QueueShellRegistrationError(Exception exception) =>
-        _page!.QueueShellRegistrationError(exception);
+    internal void QueueShellError(string title, Exception exception) =>
+        _page!.QueueShellError(title, exception);
 
     public MainWindow()
     {

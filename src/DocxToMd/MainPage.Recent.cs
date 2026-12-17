@@ -12,11 +12,11 @@ public sealed partial class MainPage
 {
     private readonly Queue<(string Arguments, Exception? RedirectError)> pendingRecentShortcuts = new();
     private readonly Queue<string?[]> pendingShellFiles = new();
+    private readonly Queue<(string Title, Exception Error)> pendingShellErrors = new();
     private bool recentShortcutsReady;
     private bool shellFilesReady;
     private bool processingRecentShortcut;
     private bool processingShellFiles;
-    private Exception? pendingShellRegistrationError;
 
     internal void QueueRecentShortcut(string arguments, Exception? redirectError)
     {
@@ -30,16 +30,20 @@ public sealed partial class MainPage
         ProcessShellFiles();
     }
 
-    internal void QueueShellRegistrationError(Exception exception)
+    internal void QueueShellError(string title, Exception exception)
     {
-        pendingShellRegistrationError = exception;
+        pendingShellErrors.Enqueue((title, exception));
         ProcessShellFiles();
     }
 
     private async void ProcessRecentShortcuts()
     {
-        if (!recentShortcutsReady || processingRecentShortcut || processingShellFiles || loading || transitioning ||
-            pendingRecentShortcuts.Count == 0) return;
+        if (!recentShortcutsReady || processingRecentShortcut || processingShellFiles || loading || transitioning) return;
+        if (pendingRecentShortcuts.Count == 0)
+        {
+            ProcessShellFiles();
+            return;
+        }
         processingRecentShortcut = true;
         try
         {
@@ -68,24 +72,24 @@ public sealed partial class MainPage
     private async void ProcessShellFiles()
     {
         if (!shellFilesReady || processingShellFiles || processingRecentShortcut || loading || transitioning ||
-            pendingShellFiles.Count == 0 && pendingShellRegistrationError is null) return;
+            pendingShellFiles.Count == 0 && pendingShellErrors.Count == 0) return;
         processingShellFiles = true;
         try
         {
             while (pendingShellFiles.Count > 0 && !loading && !transitioning)
                 await OpenIncomingFilesAsync(pendingShellFiles.Dequeue());
 
-            if (pendingShellRegistrationError is { } exception)
+            while (pendingShellErrors.Count > 0 && !loading && !transitioning)
             {
-                pendingShellRegistrationError = null;
-                ShowExternalFileError("Could not register file associations", exception);
+                var (title, exception) = pendingShellErrors.Dequeue();
+                ShowExternalFileError(title, exception);
             }
         }
         finally
         {
             processingShellFiles = false;
             ProcessRecentShortcuts();
-            if (pendingShellFiles.Count > 0 || pendingShellRegistrationError is not null)
+            if (pendingShellFiles.Count > 0 || pendingShellErrors.Count > 0)
                 ProcessShellFiles();
         }
     }
@@ -134,7 +138,7 @@ public sealed partial class MainPage
         UpdateCommands();
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(incoming.Path);
+            var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(incoming.Path));
             if (!await StopConversionForTransitionAsync()) return;
 
             if (Settings.Visibility == Visibility.Visible)
