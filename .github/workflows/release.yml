@@ -92,6 +92,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "MSIX build failed" }
           if (-not (Test-Path "out\DocxToMd-${{ matrix.arch }}.msix" -PathType Leaf)) { throw "MSIX was not produced" }
 
+      - name: Verify packaged file associations
+        shell: pwsh
+        run: |
+          $archive = [System.IO.Compression.ZipFile]::OpenRead("out\DocxToMd-${{ matrix.arch }}.msix")
+          try {
+            $entry = $archive.GetEntry('AppxManifest.xml')
+            if (-not $entry) { throw 'MSIX does not contain AppxManifest.xml.' }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { [xml] $manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $fileTypes = @($manifest.SelectNodes("//*[local-name()='FileType']") | ForEach-Object { $_.InnerText })
+            foreach ($extension in @('.docx', '.md', '.markdown')) {
+              if ($fileTypes -notcontains $extension) { throw "MSIX does not register $extension file activation." }
+            }
+          }
+          finally { $archive.Dispose() }
+
       - name: Publish unpackaged build
         shell: pwsh
         run: |

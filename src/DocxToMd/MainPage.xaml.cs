@@ -123,10 +123,12 @@ public sealed partial class MainPage : Page
                 savingPaneSplitOnClose = true;
             }
             if (App.Window.Content is FrameworkElement root) root.RequestedTheme = RequestedTheme;
-            recentShortcutsReady = true;
-            ProcessRecentShortcuts();
             UpdateRecentJumpList();
             await InitializePreviewAsync();
+            recentShortcutsReady = true;
+            shellFilesReady = true;
+            ProcessRecentShortcuts();
+            ProcessShellFiles();
         };
     }
 
