@@ -509,6 +509,7 @@ public sealed partial class MainPage : Page
     private async Task OpenDocumentAsync()
     {
         if (loading || transitioning || isConvertPage) return;
+        HideRecent();
         transitioning = true;
         UpdateCommands();
         var picker = new FileOpenPicker();
@@ -522,23 +523,29 @@ public sealed partial class MainPage : Page
             SetLoading(true, "Choosing a document...");
             var file = await picker.PickSingleFileAsync();
             if (file is null || !await ConfirmUnsavedAsync()) return;
-            if (System.IO.Path.GetExtension(file.Path).Equals(".docx", StringComparison.OrdinalIgnoreCase))
-            {
-                var properties = await file.GetBasicPropertiesAsync();
-                ShowSourceDetails(file.Path, properties.DateModified.LocalDateTime, properties.Size);
-            }
-            else
-            {
-                await LoadAsync(file.Path);
-                ReleaseResult();
-                sourcePath = null;
-                HideSourceDetails();
-            }
-            SelectDocumentForNewFile();
+            await OpenSelectedFileAsync(file);
         }
-            catch (Exception ex) { ShowError("Could not open the document", ex); }
-            finally { transitioning = false; SetLoading(false); }
+        catch (Exception ex) { ShowError("Could not open the document", ex); }
+        finally { transitioning = false; SetLoading(false); }
+    }
+
+    private async Task OpenSelectedFileAsync(StorageFile file)
+    {
+        if (System.IO.Path.GetExtension(file.Path).Equals(".docx", StringComparison.OrdinalIgnoreCase))
+        {
+            var properties = await file.GetBasicPropertiesAsync();
+            ShowSourceDetails(file.Path, properties.DateModified.LocalDateTime, properties.Size);
         }
+        else
+        {
+            await LoadAsync(file.Path);
+            ReleaseResult();
+            sourcePath = null;
+            HideSourceDetails();
+        }
+        SelectDocumentForNewFile();
+        RecordRecent(file.Path);
+    }
 
         private void ShowSourceDetails(string path, DateTime modified, ulong size)
         {
@@ -945,6 +952,7 @@ public sealed partial class MainPage : Page
             var cleanupWarning = await WordResultSaver.SaveAsync(
                 next.OutputPath, source.Path, destination, snapshot, token);
             ShowWordResultSaved(destination, next.Warnings, cleanupWarning);
+            RecordRecent(source.Path, destination);
         }
         catch (OperationCanceledException)
         {
@@ -1045,6 +1053,7 @@ public sealed partial class MainPage : Page
             }
 
             var convertedText = next.Text;
+            RecordRecent(path);
             var warnings = next.Warnings;
             var previous = result;
             previewTimer.Stop();
@@ -1251,6 +1260,7 @@ public sealed partial class MainPage : Page
                 await ResultSaver.SaveAsync(target, activeDestination, snapshot, cancellationToken);
                 ErrorBar.IsOpen = false;
                 UpdateStatus();
+                RecordRecent(activeDestination);
                 return true;
             }
             catch (OutputChangedException) when (changeRetries++ < 3)

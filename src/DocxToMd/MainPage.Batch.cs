@@ -117,7 +117,9 @@ public sealed partial class MainPage
 
     private void AddBatchSources(IEnumerable<string> paths)
     {
+        var previous = batch.Items.Select(item => item.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         batch.AddFiles(paths, GetDefaultDestination());
+        RecordRecent(batch.Items.Where(item => !previous.Contains(item.SourcePath)).Select(item => item.SourcePath).ToArray());
         UpdateBatchWorkspace();
         SelectDocumentForNewFile();
     }
@@ -127,6 +129,7 @@ public sealed partial class MainPage
     private async Task AddFilesAsync()
     {
         if (loading || transitioning || conversionCancellation is not null) return;
+        HideRecent();
         transitioning = true;
         UpdateCommands();
         try
@@ -144,6 +147,7 @@ public sealed partial class MainPage
     private async void AddFolder_Click(object sender, RoutedEventArgs e)
     {
         if (loading || transitioning || conversionCancellation is not null) return;
+        HideRecent();
         transitioning = true;
         UpdateCommands();
         try
@@ -330,6 +334,7 @@ public sealed partial class MainPage
                 return BatchConversionOutcome.Skipped("Output replacement was declined.");
             }
             var outcome = BatchConversionOutcome.Saved(next, rendered);
+            RecordRecent(item.SourcePath, item.Destination!);
             next = null;
             return outcome;
         }

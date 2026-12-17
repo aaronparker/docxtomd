@@ -14,6 +14,8 @@ Open one `.docx` file on Markdown to convert it to an editable Markdown result. 
 Use **Reload file** to refresh a Markdown document after it changes outside the app.
 Switching between Markdown and Convert retains each page's document or conversion list. Navigation is unavailable while a conversion is running.
 
+Select **Show recent documents** on the command bar to revisit recently opened, added, converted, or saved files in the Document or Files pane. The list stores up to 20 paths and timestamps, separately for packaged and unpackaged builds; it does not store document contents or edits. In Settings, use **Clear history** to remove the list.
+
 ### Workspace view
 
 The **View** menu controls the workspace layout:
