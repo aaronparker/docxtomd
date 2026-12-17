@@ -196,7 +196,7 @@ public partial class App : Application
         if (!AppSettings.HasPackageIdentity)
         {
             var processArguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
-            if (processArguments.Length > 0) return processArguments;
+            return processArguments;
         }
 
         if (string.IsNullOrWhiteSpace(activationArguments)) return [];
