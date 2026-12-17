@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\DocxToMd.Core\DocxToMd.Core.csproj" />
     <Compile Include="..\DocxToMd\RecentDocument.cs" Link="RecentDocument.cs" />
+    <Compile Include="..\DocxToMd\RecentDocuments.cs" Link="RecentDocuments.cs" />
   </ItemGroup>
 
   <ItemGroup>

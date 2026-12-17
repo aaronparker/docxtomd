@@ -68,6 +68,7 @@ public sealed partial class MainPage
         try
         {
             RefreshRecent();
+            if (compactPreviewLayout) CombinedTabs.SelectedItem = DocumentTab;
             DocumentContent.Visibility = Visibility.Collapsed;
             RecentPane.Visibility = Visibility.Visible;
             RecentToggle.Label = "Hide recent documents";

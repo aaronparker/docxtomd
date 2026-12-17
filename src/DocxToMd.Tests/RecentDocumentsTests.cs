@@ -57,4 +57,88 @@ public class RecentDocumentsTests
         Assert.Null(RecentShortcut.Find("--recent-document=invalid", [entry]));
         Assert.False(RecentShortcut.IsShortcut(""));
     }
+
+    [Fact]
+    public void PersistenceRetainsTwentyLongPaths()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"docxtomd-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        AppSettings.LocalFolderPath = directory;
+        try
+        {
+            var paths = Enumerable.Range(0, 20)
+                .Select(i => Path.Combine(directory, $"{i:D2}{new string('a', 200)}.md"))
+                .ToArray();
+
+            RecentDocuments.Record(paths);
+
+            Assert.Equal(paths.Reverse(), RecentDocuments.Read().Select(entry => entry.Path));
+        }
+        finally
+        {
+            AppSettings.SetValue("RecentDocuments", null);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LegacyHistoryMigratesAndClearDoesNotRestoreIt()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"docxtomd-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        AppSettings.LocalFolderPath = directory;
+        try
+        {
+            var entry = new RecentDocument(Path.GetFullPath("old.md"), DateTimeOffset.UtcNow);
+            AppSettings.SetValue("RecentDocuments", JsonSerializer.Serialize(new[] { entry }));
+
+            Assert.Equal(entry, Assert.Single(RecentDocuments.Read()));
+            Assert.Null(AppSettings.GetValue("RecentDocuments"));
+
+            AppSettings.SetValue("RecentDocuments", JsonSerializer.Serialize(new[] { entry }));
+            RecentDocuments.Clear();
+            Assert.Empty(RecentDocuments.Read());
+        }
+        finally
+        {
+            AppSettings.SetValue("RecentDocuments", null);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FailedMigrationKeepsLegacyHistory()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"docxtomd-test-{Guid.NewGuid():N}");
+        AppSettings.LocalFolderPath = directory;
+        var json = JsonSerializer.Serialize(new[] { new RecentDocument(Path.GetFullPath("old.md"), DateTimeOffset.UtcNow) });
+        AppSettings.SetValue("RecentDocuments", json);
+        try
+        {
+            Assert.Throws<DirectoryNotFoundException>(() => RecentDocuments.Read());
+            Assert.Equal(json, AppSettings.GetValue("RecentDocuments"));
+        }
+        finally { AppSettings.SetValue("RecentDocuments", null); }
+    }
+
+    [Fact]
+    public void ConcurrentUpdatesPreserveDistinctEntries()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"docxtomd-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        AppSettings.LocalFolderPath = directory;
+        try
+        {
+            var paths = Enumerable.Range(0, 20).Select(i => Path.Combine(directory, $"{i:D2}.md")).ToArray();
+            RecentDocuments.Record([paths[0]]);
+            Parallel.ForEach(paths.Skip(1), path => RecentDocuments.Record([path]));
+
+            Assert.Equal(paths.Order(), RecentDocuments.Read().Select(entry => entry.Path).Order());
+        }
+        finally
+        {
+            AppSettings.SetValue("RecentDocuments", null);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
 }

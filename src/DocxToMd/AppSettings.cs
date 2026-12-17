@@ -11,6 +11,9 @@ internal static class AppSettings
 
     internal static bool HasPackageIdentity { get; private set; }
     internal static IPropertySet Values { get; } = CreateValues();
+    internal static string LocalFolderPath => HasPackageIdentity
+        ? Windows.Storage.ApplicationData.Current.LocalFolder.Path
+        : Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged("DocxToMd", "DocxToMd").LocalFolder.Path;
 
     internal static object? GetValue(string key) =>
         Values.TryGetValue(key, out var value) ? value : null;

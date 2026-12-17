@@ -61,6 +61,7 @@ public sealed partial class MainPage : Page
     internal void RevealSearchMatch(int offset, int length)
     {
         Navigation.SelectedItem = WorkspaceNav;
+        if (RecentPane.Visibility == Visibility.Visible) HideRecent();
         if (compactPreviewLayout) CombinedTabs.SelectedItem = DocumentTab;
         var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(XamlRoot) as Control;
         MarkdownText.Focus(FocusState.Programmatic);
@@ -299,7 +300,10 @@ public sealed partial class MainPage : Page
 
     private void PaneNavigation_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        Control leftTarget = isConvertPage ? ConversionList : pendingSourcePath is null ? MarkdownText :
+        var historyVisible = RecentPane.Visibility == Visibility.Visible;
+        Control historyFallback = compactPreviewLayout ? DocumentTab : DocumentHeadingTab;
+        Control leftTarget = historyVisible ? RecentList.Items.Count > 0 ? RecentList : historyFallback :
+            isConvertPage ? ConversionList : pendingSourcePath is null ? MarkdownText :
             conversionCancellation is null ? ChangeSourceDestinationButton : CancelButton;
         Control[] targets = Settings.Visibility == Visibility.Visible
             ? [WorkspaceNav, ThemePicker]
@@ -321,6 +325,8 @@ public sealed partial class MainPage : Page
         var next = current < 0 ? (backwards ? targets.Length - 1 : 0)
             : (current + (backwards ? -1 : 1) + targets.Length) % targets.Length;
         args.Handled = targets[next].Focus(FocusState.Keyboard);
+        if (!args.Handled && historyVisible && ReferenceEquals(targets[next], RecentList))
+            args.Handled = historyFallback.Focus(FocusState.Keyboard);
     }
 
     private void Theme_SelectionChanged(object sender, SelectionChangedEventArgs args)
