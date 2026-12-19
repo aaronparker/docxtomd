@@ -35,6 +35,7 @@ public sealed class ConversionItem : INotifyPropertyChanged
     public string DestinationText => Destination is null ? "Choose a destination when converting." : $"Output: {Destination}";
     public ConversionResult? Result { get; internal set; }
     public MarkdownDocument? Preview { get; internal set; }
+    public ConversionDiagnostics? Diagnostics { get; private set; }
     public bool CanSkip => Status == ConversionItemStatus.Pending;
     public bool CanRetry => Status is ConversionItemStatus.Failed or ConversionItemStatus.Skipped;
     public string AccessibleName => $"{Name}, {StatusLabel}. {SourcePath}. {Details}";
@@ -44,6 +45,12 @@ public sealed class ConversionItem : INotifyPropertyChanged
     {
         Destination = Path.Combine(folder, NameWithoutExtension + ".md");
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationText)));
+    }
+
+    public void SetDiagnostics(ConversionDiagnostics diagnostics)
+    {
+        Diagnostics = diagnostics;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Diagnostics)));
     }
 
     internal void SetStatus(ConversionItemStatus status, string details)
@@ -56,7 +63,7 @@ public sealed class ConversionItem : INotifyPropertyChanged
 
 public sealed record BatchConversionOutcome(ConversionResult? Result, MarkdownDocument? Preview, string Details)
 {
-    public static BatchConversionOutcome Saved(ConversionResult result, MarkdownDocument preview) =>
+    public static BatchConversionOutcome Saved(ConversionResult result, MarkdownDocument? preview) =>
         new(result, preview, result.Warnings.Length == 0 ? "Saved successfully." : result.Warnings);
 
     public static BatchConversionOutcome Skipped(string reason) => new(null, null, reason);

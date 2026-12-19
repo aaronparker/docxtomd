@@ -705,6 +705,11 @@ public sealed partial class MainPage : Page
         var availability = GetConversionAvailability(busy || converting);
         var batchVisibility = isConvertPage ? Visibility.Visible : Visibility.Collapsed;
         var markdownVisibility = isConvertPage ? Visibility.Collapsed : Visibility.Visible;
+        StandaloneDiagnosticsActions.Visibility = !isConvertPage && !standaloneDiagnosticsDismissed &&
+            standaloneDiagnostics?.HasNotableDiagnostics is true && !busy && !converting
+            ? Visibility.Visible : Visibility.Collapsed;
+        BatchDiagnosticsActions.Visibility = isConvertPage && SelectedConversion?.Diagnostics?.HasNotableDiagnostics is true && !busy && !converting
+            ? Visibility.Visible : Visibility.Collapsed;
         Navigation.IsEnabled = !busy && !converting;
         OpenButton.Visibility = SingleConvertCommand.Visibility = SaveCommand.Visibility = markdownVisibility;
         ReloadButton.Visibility = CloseButton.Visibility = markdownVisibility;
@@ -755,7 +760,9 @@ public sealed partial class MainPage : Page
             var hasPreview = selected?.Preview is not null;
             FormattedPreview.Visibility = hasPreview ? Visibility.Visible : Visibility.Collapsed;
             PreviewEmpty.Visibility = hasPreview ? Visibility.Collapsed : Visibility.Visible;
-            PreviewEmptyText.Text = selected is null ? "Select a file to see its preview." :
+            PreviewEmptyText.Text = selected?.Diagnostics?.PreviewUnavailable is not null && !hasPreview
+                ? "Preview unavailable. The conversion outcome is unchanged."
+                : selected is null ? "Select a file to see its preview." :
                 $"{selected.Name}\n\n{selected.StatusLabel}\n{selected.Details}";
             PreviewConvertButton.Visibility = Visibility.Collapsed;
             return;
@@ -763,7 +770,9 @@ public sealed partial class MainPage : Page
         var empty = pendingSourcePath is not null || document is null;
         FormattedPreview.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         PreviewEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        PreviewEmptyText.Text = pendingSourcePath is not null
+        PreviewEmptyText.Text = pendingSourcePath is null && document is null && standaloneDiagnostics?.PreviewUnavailable is not null
+            ? "Preview unavailable. The conversion outcome is unchanged."
+            : pendingSourcePath is not null
             ? "Convert to Markdown to see a preview."
             : "Open a Markdown document to see a preview.";
         PreviewConvertButton.Visibility = pendingSourcePath is null ? Visibility.Collapsed : Visibility.Visible;
@@ -802,8 +811,21 @@ public sealed partial class MainPage : Page
     private void RefreshResultPreview()
     {
         if (result is null) return;
-        try { document = result.Render(); RenderPreview(); }
-        catch (Exception ex) { ShowError("Could not update the preview", ex); }
+        try
+        {
+            document = result.Render();
+            if (standaloneDiagnostics?.PreviewUnavailable?.StartsWith("Markdown preview generation failed:", StringComparison.Ordinal) is true)
+                standaloneDiagnostics.PreviewUnavailable = null;
+            UpdatePreviewSurface();
+            RenderPreview();
+        }
+        catch (Exception ex)
+        {
+            document = null;
+            if (standaloneDiagnostics is not null) standaloneDiagnostics.PreviewUnavailable = PreviewGenerationFailure(ex);
+            UpdatePreviewSurface();
+            ShowError("Could not update the preview", ex);
+        }
     }
 
     private void ReleaseResult()
@@ -899,22 +921,34 @@ public sealed partial class MainPage : Page
         var availability = GetConversionAvailability();
         var source = document;
         if (!availability.ToWord || source is null) return;
+        ConversionDiagnostics? diagnostics = null;
         transitioning = true;
         UpdateCommands();
         try
         {
             var destination = await ConfirmWordConversionAsync(source.Path);
             if (destination is null) return;
+            standaloneDiagnosticsDismissed = false;
+            standaloneDiagnostics = diagnostics = NewDiagnostics(source.Path, "Markdown to Word");
             var outputPath = Path.Combine(destination, Path.GetFileNameWithoutExtension(source.Path) + ".docx");
             var snapshot = await WordResultSaver.CaptureSnapshotAsync(outputPath);
-            if (snapshot.Exists && !await ConfirmReplacementAsync(new[] { outputPath })) return;
+            if (snapshot.Exists && !await ConfirmReplacementAsync(new[] { outputPath }))
+            {
+                diagnostics.Complete(ConversionAttemptOutcome.NotSaved);
+                return;
+            }
             var preference = new ReferenceDocumentPreference(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 referencePreference.CustomPath);
             SetWordResultAction(null);
             await StartMarkdownToWordAsync(source, outputPath, snapshot, preference);
         }
-        catch (Exception ex) { ShowError("Could not prepare Word conversion", ex); }
+        catch (Exception ex)
+        {
+            if (diagnostics is { IsComplete: false })
+                diagnostics.Complete(ConversionAttemptOutcome.Failed, error: ex.Message);
+            ShowError("Could not prepare Word conversion", ex);
+        }
         finally
         {
             transitioning = false;
@@ -956,6 +990,7 @@ public sealed partial class MainPage : Page
         try
         {
             var executable = await GetPandocAsync(token);
+            standaloneDiagnostics!.PandocVersion = BundledPandocVersion;
             token.ThrowIfCancellationRequested();
             SetConversionStatus("Converting Markdown to Word...");
             next = await MarkdownToWordConverter.ConvertAsync(executable, source, preference, token);
@@ -963,14 +998,21 @@ public sealed partial class MainPage : Page
             SetConversionStatus("Saving Word result...");
             var cleanupWarning = await WordResultSaver.SaveAsync(
                 next.OutputPath, source.Path, destination, snapshot, token);
+            standaloneDiagnostics.Complete(ConversionAttemptOutcome.Succeeded, destination,
+                string.Join(Environment.NewLine, new[] { next.Warnings, cleanupWarning }.Where(x => !string.IsNullOrWhiteSpace(x))));
             ShowWordResultSaved(destination, next.Warnings, cleanupWarning);
             RecordRecent(source.Path, destination);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            standaloneDiagnostics!.Complete(ConversionAttemptOutcome.Cancelled, standaloneDiagnostics.Destination, warnings: next?.Warnings ?? standaloneDiagnostics.Warnings);
             ShowInformation("Conversion cancelled", "The Markdown document and destination were preserved.");
         }
-        catch (Exception ex) { ShowError("Word conversion failed", ex); }
+        catch (Exception ex)
+        {
+            standaloneDiagnostics!.Complete(ConversionAttemptOutcome.Failed, standaloneDiagnostics.Destination, warnings: next?.Warnings ?? standaloneDiagnostics.Warnings, error: ex.Message);
+            ShowError("Word conversion failed", ex);
+        }
         finally
         {
             try { next?.Dispose(); }
@@ -1019,6 +1061,8 @@ public sealed partial class MainPage : Page
 
     private async Task StartConversionAsync(string path, string destination)
     {
+        standaloneDiagnosticsDismissed = false;
+        standaloneDiagnostics = NewDiagnostics(path, "Word to Markdown");
         var cancellation = new CancellationTokenSource();
         conversionCancellation = cancellation;
         conversionSourcePath = path;
@@ -1046,19 +1090,28 @@ public sealed partial class MainPage : Page
         try
         {
             var executable = await GetPandocAsync(token);
+            standaloneDiagnostics!.PandocVersion = BundledPandocVersion;
             token.ThrowIfCancellationRequested();
             SetConversionStatus("Converting document...");
             next = await PandocConverter.ConvertAsync(executable, path, token);
             token.ThrowIfCancellationRequested();
             SetConversionStatus("Preparing preview...");
-            var rendered = await Task.Run(next.Render, token);
+            MarkdownDocument? rendered = null;
+            try { rendered = await Task.Run(next.Render, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex) { standaloneDiagnostics.PreviewUnavailable = PreviewGenerationFailure(ex); }
             token.ThrowIfCancellationRequested();
             var outputPath = Path.Combine(destination,
                 System.IO.Path.GetFileNameWithoutExtension(path) + ".md");
             SetConversionStatus("Saving Markdown...");
-            if (!await SaveResultAsync(next, false, outputPath, confirmExisting: true, cancellationToken: token))
+            string? saveError = null;
+            if (!await SaveResultAsync(next, false, outputPath, confirmExisting: true, cancellationToken: token,
+                reportError: message => saveError = message))
             {
                 if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+                standaloneDiagnostics.Complete(saveError is not null
+                    ? ConversionAttemptOutcome.Failed : ConversionAttemptOutcome.NotSaved,
+                    destination: next.Destination, warnings: next.Warnings, error: saveError);
                 if (!ErrorBar.IsOpen)
                     ShowInformation("Conversion not saved", "The previous workspace was preserved.");
                 return;
@@ -1067,6 +1120,9 @@ public sealed partial class MainPage : Page
             var convertedText = next.Text;
             RecordRecent(path);
             var warnings = next.Warnings;
+            standaloneDiagnostics.Complete(ConversionAttemptOutcome.Succeeded, next.Destination, warnings);
+            if (PreviewUnavailable.Visibility == Visibility.Visible && rendered is not null)
+                standaloneDiagnostics.PreviewUnavailable = "Formatted preview display failed.";
             var previous = result;
             previewTimer.Stop();
             result = next;
@@ -1075,6 +1131,7 @@ public sealed partial class MainPage : Page
             sourcePath = path;
             SetEditorText(convertedText);
             HideSourceDetails();
+            UpdatePreviewSurface();
             MarkdownPlaceholder.Visibility = Visibility.Collapsed;
             if (warnings.Length > 0)
             {
@@ -1091,11 +1148,16 @@ public sealed partial class MainPage : Page
             try { previous?.Dispose(); }
             catch (Exception ex) { ShowError("Could not clean up the previous temporary result", ex); }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            standaloneDiagnostics!.Complete(ConversionAttemptOutcome.Cancelled, next?.Destination ?? standaloneDiagnostics.Destination, warnings: next?.Warnings ?? standaloneDiagnostics.Warnings);
             ShowInformation("Conversion cancelled", "The previous workspace was preserved.");
         }
-        catch (Exception ex) { ShowError("Conversion failed", ex); }
+        catch (Exception ex)
+        {
+            standaloneDiagnostics!.Complete(ConversionAttemptOutcome.Failed, next?.Destination ?? standaloneDiagnostics.Destination, warnings: next?.Warnings ?? standaloneDiagnostics.Warnings, error: ex.Message);
+            ShowError("Conversion failed", ex);
+        }
         finally
         {
             try { next?.Dispose(); }
@@ -1221,14 +1283,14 @@ public sealed partial class MainPage : Page
 
     private async Task<bool> SaveResultAsync(
         ConversionResult target, bool saveAs, string? requestedDestination = null,
-        bool confirmExisting = false, CancellationToken cancellationToken = default)
+        bool confirmExisting = false, CancellationToken cancellationToken = default, Action<string>? reportError = null)
     {
         var destination = requestedDestination;
         if (destination is null && !saveAs) destination = target.Destination;
         if (destination is null)
         {
             try { destination = await PickSaveAsPathAsync(target); }
-            catch (Exception ex) { ShowError("Could not choose an output file", ex); return false; }
+            catch (Exception ex) { reportError?.Invoke(ex.Message); ShowError("Could not choose an output file", ex); return false; }
             if (destination is null) return false;
             saveAs = true;
         }
@@ -1282,6 +1344,7 @@ public sealed partial class MainPage : Page
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
+                reportError?.Invoke(ex.Message);
                 ShowError("Could not save the complete output", ex);
                 return false;
             }
@@ -1413,6 +1476,8 @@ public sealed partial class MainPage : Page
                     ShowPreviewError($"Navigation failed: {e.WebErrorStatus}");
                 else if (e.IsSuccess)
                 {
+                    if (CurrentDiagnostics?.PreviewUnavailable is "WebView2 initialization failed." or "Formatted preview display failed.")
+                        CurrentDiagnostics.PreviewUnavailable = null;
                     PreviewUnavailable.Visibility = Visibility.Collapsed;
                     PreviewHost.Visibility = Visibility.Visible;
                     UpdateCommands();
@@ -1468,6 +1533,8 @@ public sealed partial class MainPage : Page
 
     private void ShowPreviewError(string details, bool initializationFailed = false)
     {
+        if (CurrentDiagnostics is { } diagnostics)
+            diagnostics.PreviewUnavailable = initializationFailed ? "WebView2 initialization failed." : "Formatted preview display failed.";
         PreviewHost.Visibility = Visibility.Collapsed;
         PreviewUnavailable.Visibility = Visibility.Visible;
         var guidance = initializationFailed
