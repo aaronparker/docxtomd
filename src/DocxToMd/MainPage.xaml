@@ -27,6 +27,9 @@
                                 AutomationProperties.AutomationId="ConvertNav" />
         </NavigationView.MenuItems>
         <Grid>
+            <TextBlock x:Name="DisabledCommandForegroundSource"
+                       Foreground="{ThemeResource TextFillColorDisabledBrush}"
+                       Visibility="Collapsed" />
             <Grid x:Name="Workspace" KeyboardAcceleratorPlacementMode="Hidden">
                 <Grid.KeyboardAccelerators>
                     <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="DocumentShortcut_Invoked" />

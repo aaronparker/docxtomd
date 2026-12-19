@@ -113,7 +113,11 @@ public sealed partial class MainPage : Page
         RestorePaneSplit();
         UpdatePreviewSurface();
         UpdateCommands();
-        ActualThemeChanged += (_, _) => RenderPreview();
+        ActualThemeChanged += (_, _) =>
+        {
+            RenderPreview();
+            UpdateBatchCommandForegrounds();
+        };
         Loaded += async (_, _) =>
         {
             if (!savingPaneSplitOnClose)
@@ -724,6 +728,7 @@ public sealed partial class MainPage : Page
         RetryFileButton.IsEnabled = !busy && !converting && SelectedConversion?.CanRetry is true;
         ReloadButton.IsEnabled = !isConvertPage && !busy && !converting && pendingSourcePath is null && result is null && sourcePath is null && document is not null;
         BatchConvertButton.IsEnabled = isConvertPage && availability.ToMarkdown;
+        UpdateBatchCommandForegrounds();
         ConvertButton.IsEnabled = availability.ToMarkdown || availability.ToWord;
         ConvertButtonText.Text = availability.ToWord ? "Convert to Word" :
             availability.ToMarkdown ? "Convert to Markdown" : "Convert";
@@ -744,6 +749,27 @@ public sealed partial class MainPage : Page
         CompactReadOnlyIndicator.Visibility = ReadOnlyIndicator.Visibility;
         SearchContentChanged?.Invoke(false);
         ProcessRecentShortcuts();
+    }
+
+    private void UpdateBatchCommandForegrounds()
+    {
+        var disabledForeground = DisabledCommandForegroundSource.Foreground;
+        UpdateBatchCommandForeground(ClearListButton, disabledForeground);
+        UpdateBatchCommandForeground(RemoveFileButton, disabledForeground);
+        UpdateBatchCommandForeground(SkipFileButton, disabledForeground);
+        UpdateBatchCommandForeground(RetryFileButton, disabledForeground);
+        UpdateBatchCommandForeground(BatchConvertButton, disabledForeground);
+    }
+
+    private static void UpdateBatchCommandForeground(AppBarButton button, Brush disabledForeground)
+    {
+        if (button.IsEnabled)
+        {
+            button.ClearValue(Control.ForegroundProperty);
+            return;
+        }
+
+        button.Foreground = disabledForeground;
     }
 
     private void SelectDocumentForNewFile()
