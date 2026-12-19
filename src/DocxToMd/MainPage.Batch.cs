@@ -86,7 +86,7 @@ public sealed partial class MainPage
         ConversionListEmptyState.Visibility = HasBatch ? Visibility.Collapsed : Visibility.Visible;
         MarkdownText.Visibility = !isConvertPage && pendingSourcePath is null ? Visibility.Visible : Visibility.Collapsed;
         SourceDetails.Visibility = !isConvertPage && pendingSourcePath is not null ? Visibility.Visible : Visibility.Collapsed;
-        MarkdownPlaceholder.Visibility = !isConvertPage && pendingSourcePath is null && document is null
+        MarkdownPlaceholder.Visibility = !isConvertPage && pendingSourcePath is null && document is null && result is null
             ? Visibility.Visible : Visibility.Collapsed;
         DocumentTitle.Text = CompactDocumentTitle.Text = isConvertPage ? "Files" : "Document";
         AutomationProperties.SetName(DocumentTab, isConvertPage ? "Files" : "Document");
@@ -292,6 +292,8 @@ public sealed partial class MainPage
         ConversionItem item, string destination, CancellationToken token)
     {
         ConversionResult? next = null;
+        var diagnostics = NewDiagnostics(item.SourcePath, "Word to Markdown");
+        item.SetDiagnostics(diagnostics);
         conversionSourcePath = item.SourcePath;
         try
         {
@@ -299,8 +301,12 @@ public sealed partial class MainPage
             item.SetDestination(destination);
             SetConversionStatus($"Converting {item.Name}...");
             var executable = await GetPandocAsync(token);
+            diagnostics.PandocVersion = BundledPandocVersion;
             next = await PandocConverter.ConvertAsync(executable, item.SourcePath, token);
-            var rendered = await Task.Run(next.Render, token);
+            MarkdownDocument? rendered = null;
+            try { rendered = await Task.Run(next.Render, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex) { diagnostics.PreviewUnavailable = PreviewGenerationFailure(ex); }
             while (true)
             {
                 token.ThrowIfCancellationRequested();
@@ -318,10 +324,17 @@ public sealed partial class MainPage
                     CloseButtonText = "Skip file"
                 };
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    diagnostics.Complete(ConversionAttemptOutcome.NotSaved, warnings: next.Warnings);
                     return BatchConversionOutcome.Skipped("Output conflicts with another file in the conversion list.");
+                }
                 var alternate = await PickConversionFolderAsync();
                 token.ThrowIfCancellationRequested();
-                if (alternate is null) return BatchConversionOutcome.Skipped("Another destination was not selected.");
+                if (alternate is null)
+                {
+                    diagnostics.Complete(ConversionAttemptOutcome.NotSaved, warnings: next.Warnings);
+                    return BatchConversionOutcome.Skipped("Another destination was not selected.");
+                }
                 item.SetDestination(alternate);
             }
             SetConversionStatus($"Saving {item.Name}...");
@@ -331,12 +344,26 @@ public sealed partial class MainPage
                 token.ThrowIfCancellationRequested();
                 if (ErrorBar.IsOpen && ErrorBar.Severity == InfoBarSeverity.Error)
                     throw new IOException(ErrorBar.Message);
+                diagnostics.Complete(ConversionAttemptOutcome.NotSaved, warnings: next.Warnings);
                 return BatchConversionOutcome.Skipped("Output replacement was declined.");
             }
+            diagnostics.Complete(ConversionAttemptOutcome.Succeeded, next.Destination, next.Warnings);
+            if (PreviewUnavailable.Visibility == Visibility.Visible && SelectedConversion == item && rendered is not null)
+                diagnostics.PreviewUnavailable = "Formatted preview display failed.";
             var outcome = BatchConversionOutcome.Saved(next, rendered);
             RecordRecent(item.SourcePath, item.Destination!);
             next = null;
             return outcome;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            diagnostics.Complete(ConversionAttemptOutcome.Cancelled, next?.Destination ?? diagnostics.Destination, warnings: next?.Warnings ?? diagnostics.Warnings);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            diagnostics.Complete(ConversionAttemptOutcome.Failed, next?.Destination ?? diagnostics.Destination, warnings: next?.Warnings ?? diagnostics.Warnings, error: ex.Message);
+            throw;
         }
         finally
         {

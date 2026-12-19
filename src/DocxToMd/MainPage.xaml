@@ -244,6 +244,10 @@
                         <Grid>
                         <Grid x:Name="DocumentContent">
                         <Grid x:Name="ConversionListPane" Visibility="Collapsed" RowSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <Grid>
                                 <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                         CornerRadius="8" />
@@ -350,6 +354,14 @@
                                                TextAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
+                            <controls:WrapPanel Grid.Row="1" x:Name="BatchDiagnosticsActions"
+                                                Visibility="Collapsed" HorizontalSpacing="8" VerticalSpacing="4"
+                                                Margin="8,8,8,8">
+                                <Button Content="Copy diagnostics" Click="CopyDiagnostics_Click"
+                                        AutomationProperties.AutomationId="BatchCopyDiagnostics" />
+                                <Button Content="Save diagnostics" Click="SaveDiagnostics_Click"
+                                        AutomationProperties.AutomationId="BatchSaveDiagnostics" />
+                            </controls:WrapPanel>
                         </Grid>
                         <TextBox x:Name="MarkdownText" IsReadOnly="True" AcceptsReturn="True"
                                  TextWrapping="Wrap" FontFamily="Consolas" VerticalContentAlignment="Top" CornerRadius="8"
@@ -483,10 +495,29 @@
                                  Margin="12,8,12,0"
                                  AutomationProperties.Name="Document conversion progress"
                                  AutomationProperties.AutomationId="ConversionProgress" />
-                    <TextBlock x:Name="StatusText" Padding="16,12" Text="No Markdown document open"
-                               TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, ElementName=StatusText}"
-                               AutomationProperties.LiveSetting="Polite"
-                               AutomationProperties.AutomationId="StatusText" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StatusText" Padding="16,12" Text="No Markdown document open"
+                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, ElementName=StatusText}"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="StatusText" />
+                        <controls:WrapPanel x:Name="StandaloneDiagnosticsActions" Grid.Column="1"
+                                            Visibility="Collapsed" HorizontalSpacing="8" VerticalSpacing="4" Margin="8,8,12,8">
+                            <Button Content="Copy diagnostics" Click="CopyDiagnostics_Click"
+                                    AutomationProperties.AutomationId="CopyDiagnostics" />
+                            <Button Content="Save diagnostics" Click="SaveDiagnostics_Click"
+                                    AutomationProperties.AutomationId="SaveDiagnostics" />
+                            <Button Click="DismissStandaloneDiagnostics_Click"
+                                    AutomationProperties.Name="Dismiss diagnostics"
+                                    AutomationProperties.AutomationId="DismissStandaloneDiagnostics"
+                                    ToolTipService.ToolTip="Dismiss diagnostics">
+                                <FontIcon Glyph="&#xE711;" FontFamily="{ThemeResource SymbolThemeFontFamily}" />
+                            </Button>
+                        </controls:WrapPanel>
+                    </Grid>
                 </StackPanel>
             </Grid>
             <ScrollViewer x:Name="Settings" Visibility="Collapsed">
