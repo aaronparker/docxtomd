@@ -1,6 +1,6 @@
 # Add Find and Replace
 
-Status: open
+Status: resolved
 
 ## Problem
 

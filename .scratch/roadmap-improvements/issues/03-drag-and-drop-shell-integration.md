@@ -1,6 +1,6 @@
 # Add drag and drop and shell integration
 
-Status: open
+Status: resolved
 
 ## Problem
 
