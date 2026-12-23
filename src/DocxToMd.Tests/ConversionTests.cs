@@ -26,6 +26,23 @@ public sealed class ConversionTests : IDisposable
     }
 
     [Fact]
+    public async Task SavedMarkdownIncludesDocumentPropertiesWithoutYamlEndMarker()
+    {
+        var source = ReferenceFiles.GetPath("Lorem Ipsum document.docx");
+        using var result = await PandocConverter.ConvertAsync(pandoc, source, CancellationToken.None);
+        var destination = Path.Combine(root, "Lorem Ipsum document.md");
+        var snapshot = await ResultSaver.CaptureSnapshotAsync(result, destination);
+
+        await ResultSaver.SaveAsync(result, destination, snapshot);
+
+        var saved = await File.ReadAllTextAsync(destination);
+        Assert.StartsWith("---", saved);
+        Assert.DoesNotContain("\n...\n", saved);
+        Assert.DoesNotContain("\n...\n---", saved);
+        Assert.Contains("author: Aaron Parker", saved);
+    }
+
+    [Fact]
     public async Task ConvertsSavedWordTableOfContentsToNestedLinks()
     {
         var source = ReferenceFiles.GetPath("Lorem Ipsum document.docx");

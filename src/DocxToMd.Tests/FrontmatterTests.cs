@@ -55,6 +55,20 @@ public sealed class FrontmatterTests
         Assert.Equal(text, result);
     }
 
+    [Fact]
+    public void MergeDoesNotEmitYamlDocumentEndMarker()
+    {
+        var properties = new DocumentProperties();
+        properties.BuiltIn["title"] = "Lorem Ipsum";
+        properties.Custom["Client"] = new TypedCustomProperty("text", "EUC Pilots");
+
+        var result = Frontmatter.Merge("# Heading", properties);
+
+        Assert.Contains("title: Lorem Ipsum", result);
+        Assert.DoesNotContain("\n...\n", result);
+        Assert.DoesNotContain("\n...\n---", result);
+    }
+
     [Theory]
     [InlineData("i1", "-128")]
     [InlineData("i2", "-32768")]

@@ -159,7 +159,12 @@ public static class Frontmatter
         var emitter = new System.IO.StringWriter(CultureInfo.InvariantCulture);
         var output = new YamlStream(new YamlDocument(mapping));
         output.Save(emitter, false);
-        var yaml = emitter.ToString().Replace("\r\n", "\n").TrimEnd('\n');
+        var yaml = emitter.ToString()
+            .Replace("\r\n", "\n")
+            .Replace("\n...\n", "\n")
+            .Trim();
+        if (yaml.EndsWith("\n...", StringComparison.Ordinal))
+            yaml = yaml[..^4].TrimEnd();
         var body = parsed.Body;
         var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         return "---" + newline + yaml.Replace("\n", newline) + newline + "---" + newline + body;
