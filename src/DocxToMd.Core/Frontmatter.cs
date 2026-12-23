@@ -118,7 +118,8 @@ public static class Frontmatter
             var closing = FindClosingDelimiter(text, contentStart);
             if (closing is not null)
             {
-                stream.Load(new StringReader(text.Substring(contentStart, closing.Value.Start - contentStart)));
+                stream.Load(new StringReader(DeduplicateYamlText(
+                    text.Substring(contentStart, closing.Value.Start - contentStart), out _)));
                 existing = stream.Documents.Count == 1 ? stream.Documents[0].RootNode as YamlMappingNode : null;
             }
         }

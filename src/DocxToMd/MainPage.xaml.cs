@@ -1025,6 +1025,8 @@ public sealed partial class MainPage : Page
             var cleanupWarning = await WordResultSaver.SaveAsync(
                 next.OutputPath, source.Path, destination, snapshot,
                 next.ProposedMarkdown ?? source.Text, token);
+            if (ReferenceEquals(document, source))
+                await LoadAsync(source.Path);
             standaloneDiagnostics.Complete(ConversionAttemptOutcome.Succeeded, destination,
                 string.Join(Environment.NewLine, new[] { next.Warnings, cleanupWarning }.Where(x => !string.IsNullOrWhiteSpace(x))));
             ShowWordResultSaved(destination, next.Warnings, cleanupWarning);

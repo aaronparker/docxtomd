@@ -515,11 +515,7 @@ public static class ResultSaver
         var destinationDirectory = Path.GetDirectoryName(destination)!;
         var assets = new Dictionary<string, string>(StringComparer.Ordinal);
         var edits = new Dictionary<(int Start, int End), string>();
-        var properties = new DocumentProperties();
-        foreach (var pair in result.DocumentProperties.BuiltIn)
-            properties.BuiltIn[pair.Key] = pair.Value;
-        foreach (var pair in result.DocumentProperties.Custom)
-            properties.Custom[pair.Key] = pair.Value;
+        var properties = Frontmatter.Parse(result.Text).Properties;
 
         if (properties.BuiltIn.TryGetValue("template", out var template) &&
             !string.IsNullOrWhiteSpace(template))

@@ -79,8 +79,7 @@ public static class DocumentPropertiesPackage
             {
                 var n when n == Vt + "lpwstr" => new TypedCustomProperty("text", value.Value),
                 var n when n == Vt + "bool" => new TypedCustomProperty("boolean",
-                    value.Value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
-                    value.Value == "1"),
+                    System.Xml.XmlConvert.ToBoolean(value.Value)),
                 var n when n == Vt + "i1" => new TypedCustomProperty("i1", sbyte.Parse(value.Value, CultureInfo.InvariantCulture)),
                 var n when n == Vt + "i2" => new TypedCustomProperty("i2", short.Parse(value.Value, CultureInfo.InvariantCulture)),
                 var n when n == Vt + "i4" => new TypedCustomProperty("i4", int.Parse(value.Value, CultureInfo.InvariantCulture)),
@@ -195,7 +194,7 @@ public static class DocumentPropertiesPackage
             "decimal" => (Vt + "decimal", ((decimal)property.Value).ToString(CultureInfo.InvariantCulture)),
             "cy" => (Vt + "cy", ((decimal)property.Value).ToString(CultureInfo.InvariantCulture)),
             "datetime" => (Vt + "filetime",
-                ((DateTimeOffset)property.Value).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture)),
+                ((DateTimeOffset)property.Value).UtcDateTime.ToString("O", CultureInfo.InvariantCulture)),
             _ => throw new InvalidDataException($"Unsupported custom property type '{property.Type}'.")
         };
         return new XElement(name, text);

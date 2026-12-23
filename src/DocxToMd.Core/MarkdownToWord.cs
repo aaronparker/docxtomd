@@ -186,6 +186,7 @@ public static class MarkdownToWordConverter
                     referencePath = await ReferenceDocumentValidator.ValidateAsync(
                         executable, templatePath, cancellationToken).ConfigureAwait(false);
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     throw new InvalidOperationException(
@@ -243,8 +244,7 @@ public static class MarkdownToWordConverter
                 properties.Custom[pair.Key] = pair.Value;
             if (referencePath is not null)
             {
-                var relative = Path.GetRelativePath(Path.GetDirectoryName(document.Path)!, referencePath);
-                properties.BuiltIn["template"] = relative;
+                properties.BuiltIn["template"] = referencePath;
             }
             else
                 properties.BuiltIn.Remove("template");
