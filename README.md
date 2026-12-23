@@ -71,6 +71,8 @@ On the Markdown page, the context-sensitive Convert split button also converts a
 
 Markdown-to-Word conversion uses GitHub-Flavored Markdown with raw HTML disabled. The app proposes `<markdown-name>.docx` in the confirmed destination folder and asks before replacing an existing file. The Markdown file's frontmatter will be updated when needed, such as to record the effective Reference document `template` path.
 
+When a Reference document is used, conversion records its path in `template` relative to the Markdown file when possible, adding frontmatter if necessary or replacing an existing template path. Existing frontmatter is rewritten and may be reordered or reformatted; duplicate keys are resolved as described below. The Markdown body is preserved.
+
 Only local raster image formats supported by the preview are embedded. The app omits:
 
 - Images outside the Markdown document's directory tree
