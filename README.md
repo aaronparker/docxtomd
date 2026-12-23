@@ -43,6 +43,8 @@ On the **Convert** page, select **Convert** to process pending files in the conv
 
 Use **Add files** to append Word files without duplicates. **Add folder** discovers `.docx` files in a folder; **Include subfolders** is off by default. Remove individual files or Clear the list while conversion is idle.
 
+Paragraphs using the Word paragraph style named **Title** are preserved as Markdown body text. The Word document's **Title** property remains separate frontmatter metadata and is not inserted into the Markdown body.
+
 The list remains in the left pane after conversion. Select a completed file to see its formatted preview on the right. Selection stays on the file you chose while other files convert. Pending, skipped, and failed files show their own status instead of another file's preview.
 
 Results in the conversion list are preview-only. To view or search saved Markdown, switch to Markdown and open the `.md` file; edit saved Markdown in an external editor.

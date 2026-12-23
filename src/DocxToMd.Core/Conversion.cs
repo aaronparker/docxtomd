@@ -99,11 +99,13 @@ public static class PandocConverter
         {
             var snapshot = Path.Combine(directory, "source.docx");
             await CopySourceSnapshotAsync(source, snapshot, cancellationToken).ConfigureAwait(false);
+            var firstTitleText = WordTitleText.ReadFirstTitleText(snapshot);
             WordTableOfContents tableOfContents;
             string floatingWarnings;
             try
             {
                 tableOfContents = WordTableOfContents.Prepare(snapshot);
+                WordTitleText.Prepare(snapshot);
                 cancellationToken.ThrowIfCancellationRequested();
                 floatingWarnings = WordFloatingObjects.Prepare(snapshot);
             }
@@ -152,6 +154,12 @@ public static class PandocConverter
                     .ToHashSet(StringComparer.Ordinal)
                 : new HashSet<string>(StringComparer.Ordinal);
             var properties = DocumentPropertiesPackage.Read(snapshot);
+            if (!properties.BuiltIn.TryGetValue("title", out var documentTitle) ||
+                string.IsNullOrWhiteSpace(documentTitle))
+            {
+                if (!string.IsNullOrWhiteSpace(firstTitleText))
+                    properties.BuiltIn["title"] = firstTitleText;
+            }
             text = Frontmatter.Merge(text, properties);
             var result = new ConversionResult(directory, source, text, warnings.Trim(), assets)
             {
