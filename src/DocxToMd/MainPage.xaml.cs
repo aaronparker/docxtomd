@@ -1023,7 +1023,8 @@ public sealed partial class MainPage : Page
             token.ThrowIfCancellationRequested();
             SetConversionStatus("Saving Word result...");
             var cleanupWarning = await WordResultSaver.SaveAsync(
-                next.OutputPath, source.Path, destination, snapshot, token);
+                next.OutputPath, source.Path, destination, snapshot,
+                next.ProposedMarkdown ?? source.Text, token);
             standaloneDiagnostics.Complete(ConversionAttemptOutcome.Succeeded, destination,
                 string.Join(Environment.NewLine, new[] { next.Warnings, cleanupWarning }.Where(x => !string.IsNullOrWhiteSpace(x))));
             ShowWordResultSaved(destination, next.Warnings, cleanupWarning);

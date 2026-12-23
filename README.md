@@ -80,6 +80,27 @@ Pandoc reports omitted images with warnings.
 
 Before conversion, the app checks whether the Markdown document changed outside the app. Reload it before retrying if the text changed. A successful conversion does not change or close the Markdown document. Select **Open Word result** to open it explicitly; the app does not launch Word automatically.
 
+Markdown and Word conversions preserve supported Word document properties in YAML frontmatter at the beginning of the Markdown file:
+
+```yaml
+---
+title: Project overview
+author: Example Author
+subject: Quarterly report
+custom_properties:
+  Approved:
+    type: boolean
+    value: true
+  ReviewCount:
+    type: i4
+    value: 3
+---
+```
+
+Supported built-in keys are `title`, `author`, `subject`, `manager`, `company`, `category`, `keywords`, `comments`, `link_base`, and `template`. Custom property types are `text`, `boolean`, `i1`, `i2`, `i4`, `i8`, `r4`, `r8`, `decimal`, `cy`, and `datetime`. Date/time values use ISO 8601 round-trip format. Unsupported custom types and incompatible values stop conversion with an error.
+
+Frontmatter is excluded from the formatted preview and Word body. Duplicate mapping keys use the last value and produce a warning. The `template` value identifies a Reference document; relative paths resolve from the Markdown file.
+
 ## Reference documents
 
 **Settings → Conversion** shows the effective Reference document path. By default, it is `%AppData%\Microsoft\Templates\Normal.dotm`.

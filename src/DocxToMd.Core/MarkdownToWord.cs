@@ -143,6 +143,7 @@ public sealed class WordConversionResult : IDisposable
     public string DirectoryPath { get; }
     public string OutputPath { get; }
     public string Warnings { get; }
+    public string? ProposedMarkdown { get; internal set; }
 
     public void Dispose()
     {
@@ -169,8 +170,40 @@ public static class MarkdownToWordConverter
     {
         cancellationToken.ThrowIfCancellationRequested();
         await EnsureSourceUnchangedAsync(document, cancellationToken).ConfigureAwait(false);
-        var referencePath = await referencePreference.ResolveForConversionAsync(executable, cancellationToken)
-            .ConfigureAwait(false);
+        var frontmatter = Frontmatter.Parse(document.Text);
+        var warnings = new List<string>();
+        string? referencePath = null;
+        if (frontmatter.Properties.BuiltIn.TryGetValue("template", out var templateValue) &&
+            !string.IsNullOrWhiteSpace(templateValue))
+        {
+            var templatePath = Path.IsPathRooted(templateValue)
+                ? Path.GetFullPath(templateValue)
+                : Path.GetFullPath(templateValue, Path.GetDirectoryName(document.Path)!);
+            if (File.Exists(templatePath))
+            {
+                try
+                {
+                    referencePath = await ReferenceDocumentValidator.ValidateAsync(
+                        executable, templatePath, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(
+                        $"The frontmatter template could not be used: {templatePath}. {ex.Message}", ex);
+                }
+            }
+            else
+            {
+                warnings.Add($"Unresolved frontmatter template '{templateValue}'; using the configured Reference document.");
+                referencePath = await referencePreference.ResolveForConversionAsync(executable, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            referencePath = await referencePreference.ResolveForConversionAsync(executable, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         var directory = Path.Combine(Path.GetTempPath(), "DocxToMd", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -203,10 +236,42 @@ public static class MarkdownToWordConverter
                     $"Bundled Pandoc failed (exit code {execution.ExitCode}). {execution.StandardError.Trim()}");
             cancellationToken.ThrowIfCancellationRequested();
             WordPackageValidator.ValidateOutput(output);
-            var warnings = string.Join(Environment.NewLine,
-                new[] { execution.StandardError.Trim(), string.Join(Environment.NewLine, omittedImages) }
+            var properties = new DocumentProperties();
+            foreach (var pair in frontmatter.Properties.BuiltIn)
+                properties.BuiltIn[pair.Key] = pair.Value;
+            foreach (var pair in frontmatter.Properties.Custom)
+                properties.Custom[pair.Key] = pair.Value;
+            if (referencePath is not null)
+            {
+                var relative = Path.GetRelativePath(Path.GetDirectoryName(document.Path)!, referencePath);
+                properties.BuiltIn["template"] = relative;
+            }
+            else
+                properties.BuiltIn.Remove("template");
+            DocumentPropertiesPackage.Write(output, properties);
+            WordPackageValidator.ValidateOutput(output);
+            var warningText = string.Join(Environment.NewLine,
+                new[] { execution.StandardError.Trim(), string.Join(Environment.NewLine, omittedImages),
+                        string.Join(Environment.NewLine, warnings), 
+                        frontmatter.DuplicateKeys.Count == 0 ? "" :
+                            "Duplicate frontmatter keys were resolved: " +
+                            string.Join(", ", frontmatter.DuplicateKeys) }
                     .Where(value => !string.IsNullOrWhiteSpace(value)));
-            return new WordConversionResult(directory, output, warnings);
+            var markdownProperties = new DocumentProperties();
+            foreach (var pair in frontmatter.Properties.BuiltIn)
+                markdownProperties.BuiltIn[pair.Key] = pair.Value;
+            foreach (var pair in frontmatter.Properties.Custom)
+                markdownProperties.Custom[pair.Key] = pair.Value;
+            if (referencePath is not null)
+            {
+                var relative = Path.GetRelativePath(Path.GetDirectoryName(document.Path)!, referencePath);
+                markdownProperties.BuiltIn["template"] = relative;
+            }
+            var result = new WordConversionResult(directory, output, warningText)
+            {
+                ProposedMarkdown = Frontmatter.Merge(document.Text, markdownProperties)
+            };
+            return result;
         }
         catch (Exception failure)
         {
@@ -251,7 +316,9 @@ public static class MarkdownToWordConverter
         var edits = new Dictionary<(int Start, int End), string>();
         var warnings = new List<string>();
         var stagedImages = new Dictionary<string, string>(StringComparer.Ordinal);
-        var parsed = Markdig.Markdown.Parse(document.Text, ConversionPipeline);
+        var frontmatter = Frontmatter.Parse(document.Text);
+        var body = frontmatter.Body;
+        var parsed = Markdig.Markdown.Parse(body, ConversionPipeline);
         var imageDirectory = Path.Combine(directory, "assets");
         var imageIndex = 0;
 
@@ -282,7 +349,7 @@ public static class MarkdownToWordConverter
             }
 
             var span = link.Reference?.UrlSpan ?? link.UrlSpan;
-            if (span.Start < 0 || span.End < span.Start || span.End >= document.Text.Length)
+            if (span.Start < 0 || span.End < span.Start || span.End >= body.Length)
                 throw new InvalidDataException("An image reference could not be safely restricted for conversion.");
             var key = (span.Start, span.End);
             if (edits.TryGetValue(key, out var previous) && !string.Equals(previous, replacement, StringComparison.Ordinal))
@@ -290,7 +357,7 @@ public static class MarkdownToWordConverter
             edits[key] = replacement;
         }
 
-        var markdown = document.Text;
+        var markdown = body;
         foreach (var edit in edits.OrderByDescending(item => item.Key.Start))
             markdown = markdown.Remove(edit.Key.Start, edit.Key.End - edit.Key.Start + 1)
                 .Insert(edit.Key.Start, edit.Value);
@@ -325,6 +392,12 @@ internal readonly record struct WordOutputFileState(bool Exists, long Length, lo
 
 public static class WordResultSaver
 {
+    public static Task<string?> SaveAsync(
+        string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
+        string updatedMarkdown, CancellationToken cancellationToken = default)
+        => SaveWithMarkdownUpdateAsync(sourceDocx, markdownSource, destination, expectedSnapshot,
+            updatedMarkdown, cancellationToken);
+
     public static async Task<WordOutputSnapshot> CaptureSnapshotAsync(
         string destination, CancellationToken cancellationToken = default)
     {
@@ -432,6 +505,98 @@ public static class WordResultSaver
         return cleanupWarnings.Count == 0
             ? null
             : $"The Word result was saved, but temporary output could not be removed: {string.Join("; ", cleanupWarnings)}.";
+    }
+
+    private static async Task<string?> SaveWithMarkdownUpdateAsync(
+        string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
+        string updatedMarkdown, CancellationToken cancellationToken)
+    {
+        sourceDocx = Path.GetFullPath(sourceDocx);
+        markdownSource = Path.GetFullPath(markdownSource);
+        var originalBytes = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
+        var cleanupWarning = await SaveAsync(sourceDocx, markdownSource, destination, expectedSnapshot,
+            cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var currentBytes = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
+        if (!currentBytes.SequenceEqual(originalBytes))
+            throw new IOException(
+                $"The Word result was saved, but the Markdown document changed before its frontmatter update could be written: {markdownSource}");
+        if (string.Equals(DecodeMarkdown(originalBytes), updatedMarkdown, StringComparison.Ordinal))
+            return cleanupWarning;
+
+        var staged = Path.Combine(Path.GetDirectoryName(markdownSource)!,
+            $".docxtomd-markdown-{Guid.NewGuid():N}.tmp");
+        var backup = Path.Combine(Path.GetDirectoryName(markdownSource)!,
+            $".docxtomd-markdown-{Guid.NewGuid():N}.bak");
+        var installed = false;
+        var backupMoved = false;
+        Exception? failure = null;
+        try
+        {
+            await WriteMarkdownPreservingEncodingAsync(staged, updatedMarkdown, originalBytes, cancellationToken)
+                .ConfigureAwait(false);
+            var current = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
+            if (!current.SequenceEqual(originalBytes))
+                throw new IOException($"The Markdown document changed before its frontmatter could be saved: {markdownSource}");
+            File.Move(markdownSource, backup);
+            backupMoved = true;
+            File.Move(staged, markdownSource);
+            installed = true;
+        }
+        catch (Exception ex) { failure = ex; }
+
+        if (failure is not null)
+        {
+            if (installed) TryDelete(markdownSource, new List<string>());
+            if (backupMoved)
+            {
+                try { File.Move(backup, markdownSource); }
+                catch (Exception restore) { throw new IOException(
+                    $"The Word result was saved, but the Markdown frontmatter update failed and rollback was incomplete: {markdownSource}. {restore.Message}",
+                    new AggregateException(failure, restore)); }
+            }
+            throw new IOException(
+                $"The Word result was saved, but the Markdown frontmatter update failed: {failure.Message}", failure);
+        }
+        TryDelete(backup, new List<string>());
+        return cleanupWarning;
+    }
+
+    private static async Task WriteMarkdownPreservingEncodingAsync(
+        string path, string text, byte[] original, CancellationToken cancellationToken)
+    {
+        Encoding encoding;
+        if (original.AsSpan().StartsWith(new byte[] { 0xff, 0xfe, 0x00, 0x00 }))
+            encoding = new UTF32Encoding(false, true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0x00, 0x00, 0xfe, 0xff }))
+            encoding = new UTF32Encoding(true, true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }))
+            encoding = new UTF8Encoding(true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0xff, 0xfe }))
+            encoding = new UnicodeEncoding(false, true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0xfe, 0xff }))
+            encoding = new UnicodeEncoding(true, true, true);
+        else
+            encoding = new UTF8Encoding(false, true);
+        await File.WriteAllTextAsync(path, text, encoding, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string DecodeMarkdown(byte[] bytes)
+    {
+        Encoding encoding;
+        var offset = 0;
+        if (bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xfe, 0x00, 0x00 }))
+            (encoding, offset) = (new UTF32Encoding(false, true, true), 4);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0x00, 0x00, 0xfe, 0xff }))
+            (encoding, offset) = (new UTF32Encoding(true, true, true), 4);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }))
+            (encoding, offset) = (new UTF8Encoding(false, true), 3);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xfe }))
+            (encoding, offset) = (new UnicodeEncoding(false, true, true), 2);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0xfe, 0xff }))
+            (encoding, offset) = (new UnicodeEncoding(true, true, true), 2);
+        else encoding = new UTF8Encoding(false, true);
+        return encoding.GetString(bytes, offset, bytes.Length - offset);
     }
 
     private static async Task CopyAndFlushAsync(string source, string destination, CancellationToken cancellationToken)
