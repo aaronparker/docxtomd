@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Xml.Linq;
+using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
 
 namespace DocxToMd.Core;
@@ -93,8 +94,6 @@ public static class Frontmatter
         }
 
         var bodyStart = closing.Value.End;
-        if (bodyStart < text.Length && text[bodyStart] == '\r') bodyStart++;
-        else if (bodyStart < text.Length && text[bodyStart] == '\n') bodyStart++;
         var body = text[bodyStart..];
         return new FrontmatterParseResult(body, properties, duplicates,
             text[..bodyStart], true);
@@ -176,60 +175,111 @@ public static class Frontmatter
     private static string DeduplicateYamlText(string yaml, out string[] duplicates)
     {
         var duplicateKeys = new List<string>();
-        var seen = new Dictionary<(int Indent, string Key), int>();
-        var lines = yaml.Replace("\r\n", "\n").Split('\n');
-        var remove = new HashSet<int>();
-        for (var index = 0; index < lines.Length; index++)
+        var parser = new YamlDotNet.Core.Parser(new StringReader(yaml));
+        var events = new List<ParsingEvent>();
+        while (parser.MoveNext())
+            events.Add(parser.Current ?? throw new InvalidDataException("YAML parser returned an empty event."));
+
+        var filteredEvents = new List<ParsingEvent>();
+        var eventIndex = 0;
+        while (eventIndex < events.Count)
         {
-            var line = lines[index];
-            var indent = line.TakeWhile(char.IsWhiteSpace).Count();
-            var trimmed = line[indent..];
-            var colon = FindMappingColon(trimmed);
-            if (colon <= 0 || trimmed.StartsWith('-') || trimmed.StartsWith('#'))
-                continue;
-            var rawKey = trimmed[..colon].Trim();
-            var key = NormalizeYamlKey(rawKey);
-            var identity = (Indent: indent, Key: key);
-            if (seen.TryGetValue(identity, out var previous))
+            SkipComments(events, ref eventIndex);
+            if (eventIndex >= events.Count)
+                break;
+            if (IsYamlNodeStart(events[eventIndex]))
             {
-                remove.Add(previous);
-                duplicateKeys.Add(key);
+                var node = ReadYamlNode(events, ref eventIndex, duplicateKeys);
+                filteredEvents.AddRange(node.Events);
+                continue;
             }
-            seen[identity] = index;
+            filteredEvents.Add(events[eventIndex++]);
         }
+
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        var emitter = new YamlDotNet.Core.Emitter(writer);
+        foreach (var yamlEvent in filteredEvents)
+            emitter.Emit(yamlEvent);
         duplicates = duplicateKeys.Distinct(StringComparer.Ordinal).ToArray();
-        return string.Join('\n', lines.Where((_, index) => !remove.Contains(index)));
+        return writer.ToString();
     }
 
-    private static int FindMappingColon(string text)
+    private sealed record ParsedYamlNode(IReadOnlyList<ParsingEvent> Events, string? ScalarValue);
+
+    private static ParsedYamlNode ReadYamlNode(
+        IReadOnlyList<ParsingEvent> events,
+        ref int index,
+        ICollection<string> duplicateKeys)
     {
-        var quoted = '\0';
-        var escaped = false;
-        for (var index = 0; index < text.Length; index++)
+        SkipComments(events, ref index);
+        var current = events[index++];
+        if (current is Scalar scalar)
+            return new ParsedYamlNode(new[] { current }, scalar.Value);
+        if (current is AnchorAlias)
+            return new ParsedYamlNode(new[] { current }, null);
+        if (current is SequenceStart)
         {
-            var character = text[index];
-            if (escaped) { escaped = false; continue; }
-            if (character == '\\') { escaped = true; continue; }
-            if (quoted != '\0')
+            var nodeEvents = new List<ParsingEvent> { current };
+            while (true)
             {
-                if (character == quoted) quoted = '\0';
-                continue;
+                SkipComments(events, ref index);
+                if (events[index] is SequenceEnd)
+                {
+                    nodeEvents.Add(events[index++]);
+                    break;
+                }
+                nodeEvents.AddRange(ReadYamlNode(events, ref index, duplicateKeys).Events);
             }
-            if (character is '"' or '\'') quoted = character;
-            else if (character == ':') return index;
+            return new ParsedYamlNode(nodeEvents, null);
         }
-        return -1;
+        if (current is MappingStart)
+        {
+            var nodeEvents = new List<ParsingEvent> { current };
+            var entries = new List<(ParsedYamlNode Key, ParsedYamlNode Value)>();
+            while (true)
+            {
+                SkipComments(events, ref index);
+                if (events[index] is MappingEnd)
+                {
+                    var end = events[index++];
+                    var lastOccurrence = new Dictionary<string, int>(StringComparer.Ordinal);
+                    for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
+                    {
+                        if (entries[entryIndex].Key.ScalarValue is not { } key)
+                            continue;
+                        if (lastOccurrence.ContainsKey(key))
+                            duplicateKeys.Add(key);
+                        lastOccurrence[key] = entryIndex;
+                    }
+                    for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
+                    {
+                        var entry = entries[entryIndex];
+                        if (entry.Key.ScalarValue is { } key &&
+                            lastOccurrence[key] != entryIndex)
+                            continue;
+                        nodeEvents.AddRange(entry.Key.Events);
+                        nodeEvents.AddRange(entry.Value.Events);
+                    }
+                    nodeEvents.Add(end);
+                    break;
+                }
+                var keyNode = ReadYamlNode(events, ref index, duplicateKeys);
+                var valueNode = ReadYamlNode(events, ref index, duplicateKeys);
+                entries.Add((keyNode, valueNode));
+            }
+            return new ParsedYamlNode(nodeEvents, null);
+        }
+
+        throw new InvalidDataException("Unexpected YAML event while deduplicating frontmatter.");
     }
 
-    private static string NormalizeYamlKey(string raw)
+    private static bool IsYamlNodeStart(ParsingEvent yamlEvent) =>
+        yamlEvent is Scalar or AnchorAlias or SequenceStart or MappingStart;
+
+    private static void SkipComments(IReadOnlyList<ParsingEvent> events, ref int index)
     {
-        if (raw.Length >= 2 &&
-            ((raw[0] == '"' && raw[^1] == '"') || (raw[0] == '\'' && raw[^1] == '\'')))
-        {
-            var result = raw[1..^1];
-            return raw[0] == '"' ? result.Replace("\\\"", "\"").Replace("\\\\", "\\") : result.Replace("''", "'");
-        }
-        return raw;
+        while (index < events.Count && events[index] is Comment)
+            index++;
     }
 
     private static ClosingDelimiter? FindClosingDelimiter(string text, int start)

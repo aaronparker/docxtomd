@@ -69,7 +69,7 @@ Entries without a usable heading target remain as text and produce a warning. Un
 
 On the Markdown page, the context-sensitive Convert split button also converts an opened, read-only Markdown document to a Word result.
 
-Markdown-to-Word conversion uses GitHub-Flavored Markdown with raw HTML disabled. The app proposes `<markdown-name>.docx` in the confirmed destination folder and asks before replacing an existing file.
+Markdown-to-Word conversion uses GitHub-Flavored Markdown with raw HTML disabled. The app proposes `<markdown-name>.docx` in the confirmed destination folder and asks before replacing an existing file. The Markdown file's frontmatter will be updated when needed, such as to record the effective Reference document `template` path.
 
 Only local raster image formats supported by the preview are embedded. The app omits:
 
@@ -80,7 +80,7 @@ Only local raster image formats supported by the preview are embedded. The app o
 
 Pandoc reports omitted images with warnings.
 
-Before conversion, the app checks whether the Markdown document changed outside the app. Reload it before retrying if the text changed. A successful conversion does not change or close the Markdown document. Select **Open Word result** to open it explicitly; the app does not launch Word automatically.
+Before conversion, the app checks whether the Markdown document changed outside the app. Reload it before retrying if the text changed. A successful conversion keeps the Markdown document open and updates its frontmatter when needed. Select **Open Word result** to open it explicitly; the app does not launch Word automatically.
 
 Markdown and Word conversions preserve supported Word document properties in YAML frontmatter at the beginning of the Markdown file:
 

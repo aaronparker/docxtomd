@@ -92,8 +92,7 @@ public static class ReferenceDocumentValidator
     {
         var fullPath = Path.GetFullPath(path);
         ReferenceDocumentPreference.EnsureSupportedExtension(fullPath);
-        if (!File.Exists(fullPath))
-            throw new FileNotFoundException($"The Reference document does not exist: {fullPath}", fullPath);
+        _ = File.GetAttributes(fullPath);
 
         await using (var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read,
                          FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous))
@@ -179,7 +178,23 @@ public static class MarkdownToWordConverter
             var templatePath = Path.IsPathRooted(templateValue)
                 ? Path.GetFullPath(templateValue)
                 : Path.GetFullPath(templateValue, Path.GetDirectoryName(document.Path)!);
-            if (File.Exists(templatePath))
+            bool templateExists;
+            try
+            {
+                var attributes = File.GetAttributes(templatePath);
+                if ((attributes & FileAttributes.Directory) != 0)
+                    throw new UnauthorizedAccessException($"The frontmatter template is a directory: {templatePath}");
+                templateExists = true;
+            }
+            catch (FileNotFoundException) { templateExists = false; }
+            catch (DirectoryNotFoundException) { templateExists = false; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException(
+                    $"The frontmatter template could not be accessed: {templatePath}", ex);
+            }
+
+            if (templateExists)
             {
                 try
                 {
@@ -187,6 +202,11 @@ public static class MarkdownToWordConverter
                         executable, templatePath, cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { throw; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new InvalidOperationException(
+                        $"The frontmatter template could not be accessed: {templatePath}. {ex.Message}", ex);
+                }
                 catch (Exception ex)
                 {
                     throw new InvalidOperationException(
@@ -394,9 +414,9 @@ public static class WordResultSaver
 {
     public static Task<string?> SaveAsync(
         string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
-        string updatedMarkdown, CancellationToken cancellationToken = default)
-        => SaveWithMarkdownUpdateAsync(sourceDocx, markdownSource, destination, expectedSnapshot,
-            updatedMarkdown, cancellationToken);
+        string originalMarkdown, string updatedMarkdown, CancellationToken cancellationToken = default)
+        => SaveCoreAsync(sourceDocx, markdownSource, destination, expectedSnapshot,
+            originalMarkdown, updatedMarkdown, cancellationToken);
 
     public static async Task<WordOutputSnapshot> CaptureSnapshotAsync(
         string destination, CancellationToken cancellationToken = default)
@@ -410,9 +430,14 @@ public static class WordResultSaver
             await CaptureFileStateAsync(fullPath, cancellationToken).ConfigureAwait(false));
     }
 
-    public static async Task<string?> SaveAsync(
+    public static Task<string?> SaveAsync(
         string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
         CancellationToken cancellationToken = default)
+        => SaveCoreAsync(sourceDocx, markdownSource, destination, expectedSnapshot, null, null, cancellationToken);
+
+    private static async Task<string?> SaveCoreAsync(
+        string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
+        string? originalMarkdown, string? updatedMarkdown, CancellationToken cancellationToken)
     {
         sourceDocx = Path.GetFullPath(sourceDocx);
         markdownSource = Path.GetFullPath(markdownSource);
@@ -434,6 +459,14 @@ public static class WordResultSaver
         var backupMoved = false;
         var installed = false;
         WordOutputFileState stagedState = default;
+        var markdownStaged = Path.Combine(Path.GetDirectoryName(markdownSource)!,
+            $".docxtomd-markdown-{Guid.NewGuid():N}.tmp");
+        var markdownBackup = Path.Combine(Path.GetDirectoryName(markdownSource)!,
+            $".docxtomd-markdown-{Guid.NewGuid():N}.bak");
+        byte[]? originalBytes = null;
+        var markdownBackupMoved = false;
+        var markdownInstalled = false;
+        WordOutputFileState markdownStagedState = default;
         Exception? failure = null;
         var cleanupWarnings = new List<string>();
         try
@@ -443,10 +476,27 @@ public static class WordResultSaver
             stagedState = await CaptureFileStateAsync(staged, cancellationToken).ConfigureAwait(false);
             WordPackageValidator.ValidateOutput(staged);
 
+            if (originalMarkdown is not null)
+            {
+                originalBytes = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(DecodeMarkdown(originalBytes), originalMarkdown, StringComparison.Ordinal))
+                    throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
+                if (!string.Equals(originalMarkdown, updatedMarkdown, StringComparison.Ordinal))
+                {
+                    await WriteMarkdownPreservingEncodingAsync(markdownStaged, updatedMarkdown!, originalBytes, cancellationToken)
+                        .ConfigureAwait(false);
+                    markdownStagedState = await CaptureFileStateAsync(markdownStaged, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
             var current = await CaptureFileStateAsync(destination, cancellationToken).ConfigureAwait(false);
             if (current != expectedSnapshot.State)
                 throw new OutputChangedException([destination]);
             RejectReparsePoints(destination);
+
+            if (originalBytes is not null &&
+                !(await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false)).SequenceEqual(originalBytes))
+                throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
 
             if (current.Exists)
             {
@@ -460,12 +510,48 @@ public static class WordResultSaver
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(staged, destination);
             installed = true;
+            if (originalBytes is not null)
+            {
+                if (!(await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false)).SequenceEqual(originalBytes))
+                    throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
+                if (markdownStagedState.Exists)
+                {
+                    File.Move(markdownSource, markdownBackup);
+                    markdownBackupMoved = true;
+                    if (!(await File.ReadAllBytesAsync(markdownBackup, cancellationToken).ConfigureAwait(false)).SequenceEqual(originalBytes))
+                        throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    File.Move(markdownStaged, markdownSource);
+                    markdownInstalled = true;
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception ex) { failure = ex; }
 
         if (failure is not null)
         {
             var recoveryIssues = new List<string>();
+            if (markdownInstalled)
+            {
+                try
+                {
+                    var current = await CaptureFileStateAsync(markdownSource, CancellationToken.None).ConfigureAwait(false);
+                    if (current == markdownStagedState) File.Delete(markdownSource);
+                    else recoveryIssues.Add($"{markdownSource} changed after replacement and was left in place");
+                }
+                catch (Exception ex) { recoveryIssues.Add($"{markdownSource} could not be removed ({ex.Message})"); }
+            }
+            if (markdownBackupMoved)
+            {
+                try
+                {
+                    if (File.Exists(markdownSource) || Directory.Exists(markdownSource))
+                        recoveryIssues.Add($"{markdownSource} now exists, so the original remains at {markdownBackup}");
+                    else File.Move(markdownBackup, markdownSource);
+                }
+                catch (Exception ex) { recoveryIssues.Add($"{markdownSource} could not be restored ({ex.Message}); backup: {markdownBackup}"); }
+            }
             if (installed)
             {
                 try
@@ -487,7 +573,9 @@ public static class WordResultSaver
                 catch (Exception ex) { recoveryIssues.Add($"{destination} could not be restored ({ex.Message}); backup: {backup}"); }
             }
             TryDelete(staged, cleanupWarnings);
+            TryDelete(markdownStaged, cleanupWarnings);
             if (!backupMoved) TryDelete(backup, cleanupWarnings);
+            if (!markdownBackupMoved) TryDelete(markdownBackup, cleanupWarnings);
             if (recoveryIssues.Count > 0)
                 throw new IOException(
                     $"{failure.Message} Recovery was incomplete. Output that may have changed: " +
@@ -501,65 +589,12 @@ public static class WordResultSaver
         }
 
         if (backupMoved) TryDelete(backup, cleanupWarnings);
+        if (markdownBackupMoved) TryDelete(markdownBackup, cleanupWarnings);
         TryDelete(staged, cleanupWarnings);
+        TryDelete(markdownStaged, cleanupWarnings);
         return cleanupWarnings.Count == 0
             ? null
             : $"The Word result was saved, but temporary output could not be removed: {string.Join("; ", cleanupWarnings)}.";
-    }
-
-    private static async Task<string?> SaveWithMarkdownUpdateAsync(
-        string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
-        string updatedMarkdown, CancellationToken cancellationToken)
-    {
-        sourceDocx = Path.GetFullPath(sourceDocx);
-        markdownSource = Path.GetFullPath(markdownSource);
-        var originalBytes = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
-        var cleanupWarning = await SaveAsync(sourceDocx, markdownSource, destination, expectedSnapshot,
-            cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        var currentBytes = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
-        if (!currentBytes.SequenceEqual(originalBytes))
-            throw new IOException(
-                $"The Word result was saved, but the Markdown document changed before its frontmatter update could be written: {markdownSource}");
-        if (string.Equals(DecodeMarkdown(originalBytes), updatedMarkdown, StringComparison.Ordinal))
-            return cleanupWarning;
-
-        var staged = Path.Combine(Path.GetDirectoryName(markdownSource)!,
-            $".docxtomd-markdown-{Guid.NewGuid():N}.tmp");
-        var backup = Path.Combine(Path.GetDirectoryName(markdownSource)!,
-            $".docxtomd-markdown-{Guid.NewGuid():N}.bak");
-        var installed = false;
-        var backupMoved = false;
-        Exception? failure = null;
-        try
-        {
-            await WriteMarkdownPreservingEncodingAsync(staged, updatedMarkdown, originalBytes, cancellationToken)
-                .ConfigureAwait(false);
-            var current = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
-            if (!current.SequenceEqual(originalBytes))
-                throw new IOException($"The Markdown document changed before its frontmatter could be saved: {markdownSource}");
-            File.Move(markdownSource, backup);
-            backupMoved = true;
-            File.Move(staged, markdownSource);
-            installed = true;
-        }
-        catch (Exception ex) { failure = ex; }
-
-        if (failure is not null)
-        {
-            if (installed) TryDelete(markdownSource, new List<string>());
-            if (backupMoved)
-            {
-                try { File.Move(backup, markdownSource); }
-                catch (Exception restore) { throw new IOException(
-                    $"The Word result was saved, but the Markdown frontmatter update failed and rollback was incomplete: {markdownSource}. {restore.Message}",
-                    new AggregateException(failure, restore)); }
-            }
-            throw new IOException(
-                $"The Word result was saved, but the Markdown frontmatter update failed: {failure.Message}", failure);
-        }
-        TryDelete(backup, new List<string>());
-        return cleanupWarning;
     }
 
     private static async Task WriteMarkdownPreservingEncodingAsync(

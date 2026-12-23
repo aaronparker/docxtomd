@@ -47,6 +47,102 @@ public sealed class FrontmatterTests
     }
 
     [Fact]
+    public void DuplicateKeysAreScopedToTheirContainingMapping()
+    {
+        var text = "---\nfirst:\n  name: First\nsecond:\n  name: Second\n---\nBody";
+
+        var result = Frontmatter.Parse(text);
+        var merged = Frontmatter.Merge(text, new DocumentProperties());
+
+        Assert.DoesNotContain("name", result.DuplicateKeys);
+        Assert.Contains("name: First", merged);
+        Assert.Contains("name: Second", merged);
+    }
+
+    [Fact]
+    public void DuplicateMappingKeyReplacesItsEntireValueSubtree()
+    {
+        var text = "---\ncustom_properties:\n" +
+                   "  Client:\n" +
+                   "    type: text\n" +
+                   "    value:\n" +
+                   "      stale: legacy\n" +
+                   "  Client:\n" +
+                   "    type: text\n" +
+                   "    value: New\n" +
+                   "---\nBody";
+
+        var result = Frontmatter.Parse(text);
+
+        Assert.Equal("New", result.Properties.Custom["Client"].Value);
+        Assert.Contains("Client", result.DuplicateKeys);
+    }
+
+    [Fact]
+    public void DuplicateKeysAreHandledInFlowMappingsWithoutCrossingSequencesOrBlockScalars()
+    {
+        var text = "---\n" +
+                   "flow: { value: First, value: Last }\n" +
+                   "items: [{ name: First }, { name: Second }]\n" +
+                   "notes: |\n" +
+                   "  title: not a mapping key\n" +
+                   "title: Actual title\n" +
+                   "---\nBody";
+
+        var result = Frontmatter.Parse(text);
+
+        Assert.Equal("Actual title", result.Properties.BuiltIn["title"]);
+        Assert.Contains("value", result.DuplicateKeys);
+        Assert.DoesNotContain("name", result.DuplicateKeys);
+        Assert.DoesNotContain("title", result.DuplicateKeys);
+    }
+
+    [Fact]
+    public void ParsePreservesBodyNewlineAfterClosingDelimiter()
+    {
+        var result = Frontmatter.Parse("---\ntitle: Example\n---\n\nBody");
+
+        Assert.Equal("\nBody", result.Body);
+    }
+
+    [Fact]
+    public void RepeatedMergePreservesCrlfAndBothCustomProperties()
+    {
+        var properties = new DocumentProperties();
+        properties.BuiltIn["title"] = "Example";
+        properties.Custom["Client"] = new TypedCustomProperty("text", "Northwind");
+        properties.Custom["Approved"] = new TypedCustomProperty("boolean", true);
+
+        var firstMerge = Frontmatter.Merge("# Body\r\n", properties);
+        var secondMerge = Frontmatter.Merge(firstMerge, properties);
+        var parsed = Frontmatter.Parse(secondMerge);
+
+        Assert.Equal(firstMerge, secondMerge);
+        Assert.Contains("\r\n", secondMerge);
+        Assert.DoesNotContain("\n", secondMerge.Replace("\r\n", ""));
+        Assert.Equal("Northwind", parsed.Properties.Custom["Client"].Value);
+        Assert.Equal(true, parsed.Properties.Custom["Approved"].Value);
+        Assert.Equal("# Body\r\n", parsed.Body);
+    }
+
+    [Fact]
+    public void RepeatedMergePreservesBlankCrlfBodyNewlineAfterClosingDelimiter()
+    {
+        var text = "---\r\ntitle: Original\r\n---\r\n\r\nBody\r\n";
+        var properties = new DocumentProperties();
+        properties.BuiltIn["title"] = "Updated";
+        properties.Custom["Client"] = new TypedCustomProperty("text", "Northwind");
+        properties.Custom["Approved"] = new TypedCustomProperty("boolean", true);
+
+        var firstMerge = Frontmatter.Merge(text, properties);
+        var secondMerge = Frontmatter.Merge(firstMerge, properties);
+        var parsed = Frontmatter.Parse(secondMerge);
+
+        Assert.Equal(firstMerge, secondMerge);
+        Assert.Equal("\r\nBody\r\n", parsed.Body);
+    }
+
+    [Fact]
     public void MergePreservesBodyAndOmitEmptyProperties()
     {
         var text = "# Heading";

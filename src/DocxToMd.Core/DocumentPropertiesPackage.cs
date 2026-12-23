@@ -12,6 +12,17 @@ public static class DocumentPropertiesPackage
     private static readonly XNamespace Ep = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
     private static readonly XNamespace Custom = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
     private static readonly XNamespace Vt = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
+    private static readonly XNamespace ContentTypes = "http://schemas.openxmlformats.org/package/2006/content-types";
+    private static readonly XNamespace Relationships = "http://schemas.openxmlformats.org/package/2006/relationships";
+    private const string CoreContentType = "application/vnd.openxmlformats-package.core-properties+xml";
+    private const string AppContentType = "application/vnd.openxmlformats-officedocument.extended-properties+xml";
+    private const string CustomContentType = "application/vnd.openxmlformats-officedocument.custom-properties+xml";
+    private const string CoreRelationship =
+        "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
+    private const string AppRelationship =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
+    private const string CustomRelationship =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties";
 
     public static DocumentProperties Read(string path)
     {
@@ -107,6 +118,7 @@ public static class DocumentPropertiesPackage
     private static void WriteCore(ZipArchive archive, DocumentProperties properties)
     {
         var entry = archive.GetEntry("docProps/core.xml");
+        var created = entry is null;
         XDocument xml;
         if (entry is null)
         {
@@ -122,11 +134,13 @@ public static class DocumentPropertiesPackage
         SetWrite(xml, Cp + "keywords", "keywords", properties);
         SetWrite(xml, Dc + "description", "comments", properties);
         ReplaceEntry(entry, archive, xml);
+        if (created) RegisterPropertyPart(archive, "docProps/core.xml", CoreContentType, CoreRelationship);
     }
 
     private static void WriteApp(ZipArchive archive, DocumentProperties properties)
     {
         var entry = archive.GetEntry("docProps/app.xml");
+        var created = entry is null;
         XDocument xml;
         if (entry is null)
         {
@@ -140,6 +154,7 @@ public static class DocumentPropertiesPackage
         SetWrite(xml, Ep + "HyperlinkBase", "link_base", properties);
         SetWrite(xml, Ep + "Template", "template", properties);
         ReplaceEntry(entry, archive, xml);
+        if (created) RegisterPropertyPart(archive, "docProps/app.xml", AppContentType, AppRelationship);
     }
 
     private static void SetWrite(XDocument xml, XName name, string key, DocumentProperties properties)
@@ -160,7 +175,11 @@ public static class DocumentPropertiesPackage
         XDocument xml;
         if (properties.Custom.Count == 0)
         {
-            entry?.Delete();
+            if (entry is not null)
+            {
+                entry.Delete();
+                UnregisterCustomPropertyPart(archive);
+            }
             return;
         }
         xml = new XDocument(new XElement(Custom + "Properties",
@@ -175,8 +194,100 @@ public static class DocumentPropertiesPackage
                 WriteCustomValue(pair.Value)));
         }
         entry?.Delete();
-        using var stream = archive.CreateEntry("docProps/custom.xml").Open();
-        xml.Save(stream);
+        using (var stream = archive.CreateEntry("docProps/custom.xml").Open())
+            xml.Save(stream);
+        if (entry is null)
+            RegisterPropertyPart(archive, "docProps/custom.xml", CustomContentType, CustomRelationship);
+    }
+
+    private static void RegisterPropertyPart(
+        ZipArchive archive, string partName, string contentType, string relationshipType)
+    {
+        var rootedPartName = "/" + partName;
+        UpdateXmlEntry(archive, "[Content_Types].xml",
+            new XDocument(new XElement(ContentTypes + "Types")), xml =>
+            {
+                if (!xml.Root!.Elements(ContentTypes + "Override")
+                        .Any(element => (string?)element.Attribute("PartName") == rootedPartName))
+                    xml.Root.Add(new XElement(ContentTypes + "Override",
+                        new XAttribute("PartName", rootedPartName),
+                        new XAttribute("ContentType", contentType)));
+            });
+
+        UpdateXmlEntry(archive, "_rels/.rels",
+            new XDocument(new XElement(Relationships + "Relationships")), xml =>
+            {
+                if (xml.Root!.Elements(Relationships + "Relationship").Any(element =>
+                        (string?)element.Attribute("Type") == relationshipType &&
+                        ((string?)element.Attribute("Target") == partName ||
+                         (string?)element.Attribute("Target") == rootedPartName)))
+                    return;
+
+                var existingIds = xml.Root.Elements(Relationships + "Relationship")
+                    .Select(element => (string?)element.Attribute("Id"))
+                    .Where(id => id is not null)
+                    .ToHashSet(StringComparer.Ordinal);
+                var idNumber = 1;
+                string id;
+                do id = "rId" + idNumber++.ToString(CultureInfo.InvariantCulture);
+                while (existingIds.Contains(id));
+                xml.Root.Add(new XElement(Relationships + "Relationship",
+                    new XAttribute("Id", id),
+                    new XAttribute("Type", relationshipType),
+                    new XAttribute("Target", partName)));
+            });
+    }
+
+    private static void UnregisterCustomPropertyPart(ZipArchive archive)
+    {
+        UpdateXmlEntryIfPresent(archive, "[Content_Types].xml", xml =>
+        {
+            xml.Root?.Elements(ContentTypes + "Override")
+                .Where(element => (string?)element.Attribute("PartName") == "/docProps/custom.xml")
+                .Remove();
+        });
+        UpdateXmlEntryIfPresent(archive, "_rels/.rels", xml =>
+        {
+            xml.Root?.Elements(Relationships + "Relationship")
+                .Where(element =>
+                    (string?)element.Attribute("Type") == CustomRelationship &&
+                    ((string?)element.Attribute("Target") == "docProps/custom.xml" ||
+                     (string?)element.Attribute("Target") == "/docProps/custom.xml"))
+                .Remove();
+        });
+    }
+
+    private static void UpdateXmlEntry(
+        ZipArchive archive, string entryName, XDocument initialDocument, Action<XDocument> update)
+    {
+        var entry = archive.GetEntry(entryName);
+        XDocument xml;
+        if (entry is null)
+        {
+            xml = initialDocument;
+        }
+        else
+        {
+            using var stream = entry.Open();
+            xml = XDocument.Load(stream);
+        }
+        update(xml);
+        entry?.Delete();
+        using var output = archive.CreateEntry(entryName).Open();
+        xml.Save(output);
+    }
+
+    private static void UpdateXmlEntryIfPresent(
+        ZipArchive archive, string entryName, Action<XDocument> update)
+    {
+        var entry = archive.GetEntry(entryName);
+        if (entry is null) return;
+        XDocument xml;
+        using (var stream = entry.Open()) xml = XDocument.Load(stream);
+        update(xml);
+        entry.Delete();
+        using var output = archive.CreateEntry(entryName).Open();
+        xml.Save(output);
     }
 
     private static XElement WriteCustomValue(TypedCustomProperty property)
