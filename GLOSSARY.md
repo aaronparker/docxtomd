@@ -30,6 +30,12 @@ _Avoid_: Source document, preview
 The Word document produced by converting a **Markdown document**. It is distinct from a **Source document** selected for conversion into Markdown.
 _Avoid_: Source document, Word preview
 
+**Document properties**:
+Metadata describing a document, such as its title, author, and custom properties, separate from its body content.
+
+**Frontmatter**:
+Metadata at the beginning of a **Markdown document** or **Markdown result**, which can include **Document properties**.
+
 **Reference document**:
 The Word document or template whose styles and page formatting are used for a **Word result**. Its body content is not part of the **Word result**.
 _Avoid_: Source document, input document
