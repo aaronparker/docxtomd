@@ -13,6 +13,8 @@ public sealed record MarkdownDocument(string Path, string Text, string PreviewBo
 {
     public IReadOnlyDictionary<string, PreviewResource?> ImageReferences { get; init; } =
         new ReadOnlyDictionary<string, PreviewResource?>(new Dictionary<string, PreviewResource?>());
+    public DocumentProperties DocumentProperties { get; init; } = new();
+    public IReadOnlyList<string> FrontmatterWarnings { get; init; } = Array.Empty<string>();
 }
 
 public static class DocumentLoader
@@ -36,7 +38,9 @@ public static class DocumentLoader
     public static MarkdownDocument Render(string path, string text, IReadOnlySet<string>? allowedImages = null)
     {
         var fullPath = System.IO.Path.GetFullPath(path);
-        var document = Markdown.Parse(text, Pipeline);
+        var frontmatter = Frontmatter.Parse(text);
+        var previewText = frontmatter.Body;
+        var document = Markdown.Parse(previewText, Pipeline);
         var images = new LocalImages(System.IO.Path.GetDirectoryName(fullPath)!);
         var imageResources = new Dictionary<string, PreviewResource>();
         var imageReferences = new Dictionary<string, PreviewResource?>(StringComparer.Ordinal);
@@ -72,7 +76,10 @@ public static class DocumentLoader
         writer.Flush();
         return new MarkdownDocument(fullPath, text, writer.ToString(), imageResources.AsReadOnly())
         {
-            ImageReferences = new ReadOnlyDictionary<string, PreviewResource?>(imageReferences)
+            ImageReferences = new ReadOnlyDictionary<string, PreviewResource?>(imageReferences),
+            DocumentProperties = frontmatter.Properties,
+            FrontmatterWarnings = frontmatter.DuplicateKeys.Select(key =>
+                $"Duplicate frontmatter key '{key}' was resolved by retaining the last value.").ToArray()
         };
     }
 

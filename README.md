@@ -43,6 +43,8 @@ On the **Convert** page, select **Convert** to process pending files in the conv
 
 Use **Add files** to append Word files without duplicates. **Add folder** discovers `.docx` files in a folder; **Include subfolders** is off by default. Remove individual files or Clear the list while conversion is idle.
 
+Paragraphs using the Word paragraph style named **Title** are preserved as Markdown body text. The Word document's **Title** property remains separate frontmatter metadata and is not inserted into the Markdown body.
+
 The list remains in the left pane after conversion. Select a completed file to see its formatted preview on the right. Selection stays on the file you chose while other files convert. Pending, skipped, and failed files show their own status instead of another file's preview.
 
 Results in the conversion list are preview-only. To view or search saved Markdown, switch to Markdown and open the `.md` file; edit saved Markdown in an external editor.
@@ -67,7 +69,9 @@ Entries without a usable heading target remain as text and produce a warning. Un
 
 On the Markdown page, the context-sensitive Convert split button also converts an opened, read-only Markdown document to a Word result.
 
-Markdown-to-Word conversion uses GitHub-Flavored Markdown with raw HTML disabled. The app proposes `<markdown-name>.docx` in the confirmed destination folder and asks before replacing an existing file.
+Markdown-to-Word conversion uses GitHub-Flavored Markdown with raw HTML disabled. The app proposes `<markdown-name>.docx` in the confirmed destination folder and asks before replacing an existing file. The Markdown file's frontmatter will be updated when needed, such as to record the effective Reference document `template` path.
+
+When a Reference document is used, conversion records its path in `template` relative to the Markdown file when possible, adding frontmatter if necessary or replacing an existing template path. Existing frontmatter is rewritten and may be reordered or reformatted; duplicate keys are resolved as described below. The Markdown body is preserved.
 
 Only local raster image formats supported by the preview are embedded. The app omits:
 
@@ -78,7 +82,28 @@ Only local raster image formats supported by the preview are embedded. The app o
 
 Pandoc reports omitted images with warnings.
 
-Before conversion, the app checks whether the Markdown document changed outside the app. Reload it before retrying if the text changed. A successful conversion does not change or close the Markdown document. Select **Open Word result** to open it explicitly; the app does not launch Word automatically.
+Before conversion, the app checks whether the Markdown document changed outside the app. Reload it before retrying if the text changed. A successful conversion keeps the Markdown document open and updates its frontmatter when needed. Select **Open Word result** to open it explicitly; the app does not launch Word automatically.
+
+Markdown and Word conversions preserve supported Word document properties in YAML frontmatter at the beginning of the Markdown file:
+
+```yaml
+---
+title: Project overview
+author: Example Author
+subject: Quarterly report
+custom_properties:
+  Approved:
+    type: boolean
+    value: true
+  ReviewCount:
+    type: i4
+    value: 3
+---
+```
+
+Supported built-in keys are `title`, `author`, `subject`, `manager`, `company`, `category`, `keywords`, `comments`, `link_base`, and `template`. Custom property types are `text`, `boolean`, `i1`, `i2`, `i4`, `i8`, `r4`, `r8`, `decimal`, `cy`, and `datetime`. Date/time values use ISO 8601 round-trip format. Unsupported custom types and incompatible values stop conversion with an error.
+
+Frontmatter is excluded from the formatted preview and Word body. Duplicate mapping keys use the last value and produce a warning. The `template` value identifies a Reference document; relative paths resolve from the Markdown file.
 
 ## Reference documents
 

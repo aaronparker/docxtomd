@@ -92,8 +92,7 @@ public static class ReferenceDocumentValidator
     {
         var fullPath = Path.GetFullPath(path);
         ReferenceDocumentPreference.EnsureSupportedExtension(fullPath);
-        if (!File.Exists(fullPath))
-            throw new FileNotFoundException($"The Reference document does not exist: {fullPath}", fullPath);
+        _ = File.GetAttributes(fullPath);
 
         await using (var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read,
                          FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous))
@@ -143,6 +142,7 @@ public sealed class WordConversionResult : IDisposable
     public string DirectoryPath { get; }
     public string OutputPath { get; }
     public string Warnings { get; }
+    public string? ProposedMarkdown { get; internal set; }
 
     public void Dispose()
     {
@@ -169,8 +169,62 @@ public static class MarkdownToWordConverter
     {
         cancellationToken.ThrowIfCancellationRequested();
         await EnsureSourceUnchangedAsync(document, cancellationToken).ConfigureAwait(false);
-        var referencePath = await referencePreference.ResolveForConversionAsync(executable, cancellationToken)
-            .ConfigureAwait(false);
+        var frontmatter = Frontmatter.Parse(document.Text);
+        var warnings = new List<string>();
+        string? referencePath = null;
+        if (frontmatter.Properties.BuiltIn.TryGetValue("template", out var templateValue) &&
+            !string.IsNullOrWhiteSpace(templateValue))
+        {
+            var templatePath = Path.IsPathRooted(templateValue)
+                ? Path.GetFullPath(templateValue)
+                : Path.GetFullPath(templateValue, Path.GetDirectoryName(document.Path)!);
+            bool templateExists;
+            try
+            {
+                var attributes = File.GetAttributes(templatePath);
+                if ((attributes & FileAttributes.Directory) != 0)
+                    throw new UnauthorizedAccessException($"The frontmatter template is a directory: {templatePath}");
+                templateExists = true;
+            }
+            catch (FileNotFoundException) { templateExists = false; }
+            catch (DirectoryNotFoundException) { templateExists = false; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidOperationException(
+                    $"The frontmatter template could not be accessed: {templatePath}", ex);
+            }
+
+            if (templateExists)
+            {
+                try
+                {
+                    referencePath = await ReferenceDocumentValidator.ValidateAsync(
+                        executable, templatePath, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new InvalidOperationException(
+                        $"The frontmatter template could not be accessed: {templatePath}. {ex.Message}", ex);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(
+                        $"The frontmatter template could not be used: {templatePath}. {ex.Message}", ex);
+                }
+            }
+            else
+            {
+                warnings.Add($"Unresolved frontmatter template '{templateValue}'; using the configured Reference document.");
+                referencePath = await referencePreference.ResolveForConversionAsync(executable, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            referencePath = await referencePreference.ResolveForConversionAsync(executable, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         var directory = Path.Combine(Path.GetTempPath(), "DocxToMd", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -203,10 +257,41 @@ public static class MarkdownToWordConverter
                     $"Bundled Pandoc failed (exit code {execution.ExitCode}). {execution.StandardError.Trim()}");
             cancellationToken.ThrowIfCancellationRequested();
             WordPackageValidator.ValidateOutput(output);
-            var warnings = string.Join(Environment.NewLine,
-                new[] { execution.StandardError.Trim(), string.Join(Environment.NewLine, omittedImages) }
+            var properties = new DocumentProperties();
+            foreach (var pair in frontmatter.Properties.BuiltIn)
+                properties.BuiltIn[pair.Key] = pair.Value;
+            foreach (var pair in frontmatter.Properties.Custom)
+                properties.Custom[pair.Key] = pair.Value;
+            if (referencePath is not null)
+            {
+                properties.BuiltIn["template"] = referencePath;
+            }
+            else
+                properties.BuiltIn.Remove("template");
+            DocumentPropertiesPackage.Write(output, properties);
+            WordPackageValidator.ValidateOutput(output);
+            var warningText = string.Join(Environment.NewLine,
+                new[] { execution.StandardError.Trim(), string.Join(Environment.NewLine, omittedImages),
+                        string.Join(Environment.NewLine, warnings), 
+                        frontmatter.DuplicateKeys.Count == 0 ? "" :
+                            "Duplicate frontmatter keys were resolved: " +
+                            string.Join(", ", frontmatter.DuplicateKeys) }
                     .Where(value => !string.IsNullOrWhiteSpace(value)));
-            return new WordConversionResult(directory, output, warnings);
+            var markdownProperties = new DocumentProperties();
+            foreach (var pair in frontmatter.Properties.BuiltIn)
+                markdownProperties.BuiltIn[pair.Key] = pair.Value;
+            foreach (var pair in frontmatter.Properties.Custom)
+                markdownProperties.Custom[pair.Key] = pair.Value;
+            if (referencePath is not null)
+            {
+                var relative = Path.GetRelativePath(Path.GetDirectoryName(document.Path)!, referencePath);
+                markdownProperties.BuiltIn["template"] = relative;
+            }
+            var result = new WordConversionResult(directory, output, warningText)
+            {
+                ProposedMarkdown = Frontmatter.Merge(document.Text, markdownProperties)
+            };
+            return result;
         }
         catch (Exception failure)
         {
@@ -251,7 +336,9 @@ public static class MarkdownToWordConverter
         var edits = new Dictionary<(int Start, int End), string>();
         var warnings = new List<string>();
         var stagedImages = new Dictionary<string, string>(StringComparer.Ordinal);
-        var parsed = Markdig.Markdown.Parse(document.Text, ConversionPipeline);
+        var frontmatter = Frontmatter.Parse(document.Text);
+        var body = frontmatter.Body;
+        var parsed = Markdig.Markdown.Parse(body, ConversionPipeline);
         var imageDirectory = Path.Combine(directory, "assets");
         var imageIndex = 0;
 
@@ -282,7 +369,7 @@ public static class MarkdownToWordConverter
             }
 
             var span = link.Reference?.UrlSpan ?? link.UrlSpan;
-            if (span.Start < 0 || span.End < span.Start || span.End >= document.Text.Length)
+            if (span.Start < 0 || span.End < span.Start || span.End >= body.Length)
                 throw new InvalidDataException("An image reference could not be safely restricted for conversion.");
             var key = (span.Start, span.End);
             if (edits.TryGetValue(key, out var previous) && !string.Equals(previous, replacement, StringComparison.Ordinal))
@@ -290,7 +377,7 @@ public static class MarkdownToWordConverter
             edits[key] = replacement;
         }
 
-        var markdown = document.Text;
+        var markdown = body;
         foreach (var edit in edits.OrderByDescending(item => item.Key.Start))
             markdown = markdown.Remove(edit.Key.Start, edit.Key.End - edit.Key.Start + 1)
                 .Insert(edit.Key.Start, edit.Value);
@@ -325,6 +412,12 @@ internal readonly record struct WordOutputFileState(bool Exists, long Length, lo
 
 public static class WordResultSaver
 {
+    public static Task<string?> SaveAsync(
+        string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
+        string originalMarkdown, string updatedMarkdown, CancellationToken cancellationToken = default)
+        => SaveCoreAsync(sourceDocx, markdownSource, destination, expectedSnapshot,
+            originalMarkdown, updatedMarkdown, cancellationToken);
+
     public static async Task<WordOutputSnapshot> CaptureSnapshotAsync(
         string destination, CancellationToken cancellationToken = default)
     {
@@ -337,9 +430,14 @@ public static class WordResultSaver
             await CaptureFileStateAsync(fullPath, cancellationToken).ConfigureAwait(false));
     }
 
-    public static async Task<string?> SaveAsync(
+    public static Task<string?> SaveAsync(
         string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
         CancellationToken cancellationToken = default)
+        => SaveCoreAsync(sourceDocx, markdownSource, destination, expectedSnapshot, null, null, cancellationToken);
+
+    private static async Task<string?> SaveCoreAsync(
+        string sourceDocx, string markdownSource, string destination, WordOutputSnapshot expectedSnapshot,
+        string? originalMarkdown, string? updatedMarkdown, CancellationToken cancellationToken)
     {
         sourceDocx = Path.GetFullPath(sourceDocx);
         markdownSource = Path.GetFullPath(markdownSource);
@@ -361,6 +459,14 @@ public static class WordResultSaver
         var backupMoved = false;
         var installed = false;
         WordOutputFileState stagedState = default;
+        var markdownStaged = Path.Combine(Path.GetDirectoryName(markdownSource)!,
+            $".docxtomd-markdown-{Guid.NewGuid():N}.tmp");
+        var markdownBackup = Path.Combine(Path.GetDirectoryName(markdownSource)!,
+            $".docxtomd-markdown-{Guid.NewGuid():N}.bak");
+        byte[]? originalBytes = null;
+        var markdownBackupMoved = false;
+        var markdownInstalled = false;
+        WordOutputFileState markdownStagedState = default;
         Exception? failure = null;
         var cleanupWarnings = new List<string>();
         try
@@ -370,10 +476,27 @@ public static class WordResultSaver
             stagedState = await CaptureFileStateAsync(staged, cancellationToken).ConfigureAwait(false);
             WordPackageValidator.ValidateOutput(staged);
 
+            if (originalMarkdown is not null)
+            {
+                originalBytes = await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(DecodeMarkdown(originalBytes), originalMarkdown, StringComparison.Ordinal))
+                    throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
+                if (!string.Equals(originalMarkdown, updatedMarkdown, StringComparison.Ordinal))
+                {
+                    await WriteMarkdownPreservingEncodingAsync(markdownStaged, updatedMarkdown!, originalBytes, cancellationToken)
+                        .ConfigureAwait(false);
+                    markdownStagedState = await CaptureFileStateAsync(markdownStaged, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
             var current = await CaptureFileStateAsync(destination, cancellationToken).ConfigureAwait(false);
             if (current != expectedSnapshot.State)
                 throw new OutputChangedException([destination]);
             RejectReparsePoints(destination);
+
+            if (originalBytes is not null &&
+                !(await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false)).SequenceEqual(originalBytes))
+                throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
 
             if (current.Exists)
             {
@@ -387,12 +510,48 @@ public static class WordResultSaver
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(staged, destination);
             installed = true;
+            if (originalBytes is not null)
+            {
+                if (!(await File.ReadAllBytesAsync(markdownSource, cancellationToken).ConfigureAwait(false)).SequenceEqual(originalBytes))
+                    throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
+                if (markdownStagedState.Exists)
+                {
+                    File.Move(markdownSource, markdownBackup);
+                    markdownBackupMoved = true;
+                    if (!(await File.ReadAllBytesAsync(markdownBackup, cancellationToken).ConfigureAwait(false)).SequenceEqual(originalBytes))
+                        throw new IOException("The Markdown document changed on disk after it was opened. Reload it before converting, or cancel.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    File.Move(markdownStaged, markdownSource);
+                    markdownInstalled = true;
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception ex) { failure = ex; }
 
         if (failure is not null)
         {
             var recoveryIssues = new List<string>();
+            if (markdownInstalled)
+            {
+                try
+                {
+                    var current = await CaptureFileStateAsync(markdownSource, CancellationToken.None).ConfigureAwait(false);
+                    if (current == markdownStagedState) File.Delete(markdownSource);
+                    else recoveryIssues.Add($"{markdownSource} changed after replacement and was left in place");
+                }
+                catch (Exception ex) { recoveryIssues.Add($"{markdownSource} could not be removed ({ex.Message})"); }
+            }
+            if (markdownBackupMoved)
+            {
+                try
+                {
+                    if (File.Exists(markdownSource) || Directory.Exists(markdownSource))
+                        recoveryIssues.Add($"{markdownSource} now exists, so the original remains at {markdownBackup}");
+                    else File.Move(markdownBackup, markdownSource);
+                }
+                catch (Exception ex) { recoveryIssues.Add($"{markdownSource} could not be restored ({ex.Message}); backup: {markdownBackup}"); }
+            }
             if (installed)
             {
                 try
@@ -414,7 +573,9 @@ public static class WordResultSaver
                 catch (Exception ex) { recoveryIssues.Add($"{destination} could not be restored ({ex.Message}); backup: {backup}"); }
             }
             TryDelete(staged, cleanupWarnings);
+            TryDelete(markdownStaged, cleanupWarnings);
             if (!backupMoved) TryDelete(backup, cleanupWarnings);
+            if (!markdownBackupMoved) TryDelete(markdownBackup, cleanupWarnings);
             if (recoveryIssues.Count > 0)
                 throw new IOException(
                     $"{failure.Message} Recovery was incomplete. Output that may have changed: " +
@@ -428,10 +589,49 @@ public static class WordResultSaver
         }
 
         if (backupMoved) TryDelete(backup, cleanupWarnings);
+        if (markdownBackupMoved) TryDelete(markdownBackup, cleanupWarnings);
         TryDelete(staged, cleanupWarnings);
+        TryDelete(markdownStaged, cleanupWarnings);
         return cleanupWarnings.Count == 0
             ? null
             : $"The Word result was saved, but temporary output could not be removed: {string.Join("; ", cleanupWarnings)}.";
+    }
+
+    private static async Task WriteMarkdownPreservingEncodingAsync(
+        string path, string text, byte[] original, CancellationToken cancellationToken)
+    {
+        Encoding encoding;
+        if (original.AsSpan().StartsWith(new byte[] { 0xff, 0xfe, 0x00, 0x00 }))
+            encoding = new UTF32Encoding(false, true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0x00, 0x00, 0xfe, 0xff }))
+            encoding = new UTF32Encoding(true, true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }))
+            encoding = new UTF8Encoding(true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0xff, 0xfe }))
+            encoding = new UnicodeEncoding(false, true, true);
+        else if (original.AsSpan().StartsWith(new byte[] { 0xfe, 0xff }))
+            encoding = new UnicodeEncoding(true, true, true);
+        else
+            encoding = new UTF8Encoding(false, true);
+        await File.WriteAllTextAsync(path, text, encoding, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string DecodeMarkdown(byte[] bytes)
+    {
+        Encoding encoding;
+        var offset = 0;
+        if (bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xfe, 0x00, 0x00 }))
+            (encoding, offset) = (new UTF32Encoding(false, true, true), 4);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0x00, 0x00, 0xfe, 0xff }))
+            (encoding, offset) = (new UTF32Encoding(true, true, true), 4);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }))
+            (encoding, offset) = (new UTF8Encoding(false, true), 3);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xfe }))
+            (encoding, offset) = (new UnicodeEncoding(false, true, true), 2);
+        else if (bytes.AsSpan().StartsWith(new byte[] { 0xfe, 0xff }))
+            (encoding, offset) = (new UnicodeEncoding(true, true, true), 2);
+        else encoding = new UTF8Encoding(false, true);
+        return encoding.GetString(bytes, offset, bytes.Length - offset);
     }
 
     private static async Task CopyAndFlushAsync(string source, string destination, CancellationToken cancellationToken)

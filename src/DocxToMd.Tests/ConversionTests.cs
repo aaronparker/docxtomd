@@ -26,11 +26,29 @@ public sealed class ConversionTests : IDisposable
     }
 
     [Fact]
+    public async Task SavedMarkdownIncludesDocumentPropertiesWithoutYamlEndMarker()
+    {
+        var source = ReferenceFiles.GetPath("Lorem Ipsum document.docx");
+        using var result = await PandocConverter.ConvertAsync(pandoc, source, CancellationToken.None);
+        var destination = Path.Combine(root, "Lorem Ipsum document.md");
+        var snapshot = await ResultSaver.CaptureSnapshotAsync(result, destination);
+
+        await ResultSaver.SaveAsync(result, destination, snapshot);
+
+        var saved = await File.ReadAllTextAsync(destination);
+        Assert.StartsWith("---", saved);
+        Assert.DoesNotContain("\n...\n", saved);
+        Assert.DoesNotContain("\n...\n---", saved);
+        Assert.Contains("author: Aaron Parker", saved);
+    }
+
+    [Fact]
     public async Task ConvertsSavedWordTableOfContentsToNestedLinks()
     {
         var source = ReferenceFiles.GetPath("Lorem Ipsum document.docx");
         var original = await File.ReadAllBytesAsync(source);
         using var result = await PandocConverter.ConvertAsync(pandoc, source, CancellationToken.None);
+        Assert.Contains("Lorem Ipsum", Frontmatter.Parse(result.Text).Body);
         Assert.Contains($"- [{FirstTocEntryTitle}](#", result.Text);
         Assert.Contains("  - [Consectetuer adipiscing", result.Text);
         Assert.DoesNotContain("DOCXTOMDTOC", result.Text);
@@ -54,6 +72,43 @@ public sealed class ConversionTests : IDisposable
         var firstList = Markdown.Parse(result.Text).Descendants<ListBlock>().First();
         Assert.NotEmpty(firstList.Descendants<ListBlock>());
         Assert.Equal(original, await File.ReadAllBytesAsync(source));
+    }
+
+    [Fact]
+    public async Task MultipleTitleStyleParagraphsArePreservedAsBodyText()
+    {
+        var copy = CopyReferenceWithXml("multiple-title-lines.docx", (document, word) =>
+        {
+            var firstTitle = document.Descendants(word + "p").First(paragraph =>
+                (string?)paragraph.Element(word + "pPr")?.Element(word + "pStyle")?.Attribute(word + "val")
+                    == "Title");
+            firstTitle.AddAfterSelf(new XElement(word + "p",
+                new XElement(word + "pPr", new XElement(word + "pStyle",
+                    new XAttribute(word + "val", "Title"))),
+                new XElement(word + "r", new XElement(word + "t", "Second title line"))));
+        });
+        RemoveCoreTitle(copy);
+
+        using var result = await PandocConverter.ConvertAsync(pandoc, copy, CancellationToken.None);
+
+        var properties = Frontmatter.Parse(result.Text).Properties;
+        Assert.Equal("Lorem Ipsum", properties.BuiltIn["title"]);
+        Assert.Contains("Lorem Ipsum", result.Text);
+        Assert.Contains("Second title line", result.Text);
+        Assert.DoesNotContain("# Lorem Ipsum", result.Text);
+        Assert.DoesNotContain("# Second title line", result.Text);
+    }
+
+    [Fact]
+    public async Task ExistingWordTitlePropertyTakesPrecedenceOverTitleStyleText()
+    {
+        var copy = CopyReferenceWithXml("property-title-precedence.docx", (_, _) => { });
+        SetCoreTitle(copy, "Metadata title");
+
+        using var result = await PandocConverter.ConvertAsync(pandoc, copy, CancellationToken.None);
+
+        Assert.Equal("Metadata title", Frontmatter.Parse(result.Text).Properties.BuiltIn["title"]);
+        Assert.Contains("Lorem Ipsum", Frontmatter.Parse(result.Text).Body);
     }
 
     [Fact]
@@ -173,6 +228,26 @@ public sealed class ConversionTests : IDisposable
         using var output = archive.CreateEntry("word/document.xml").Open();
         document.Save(output);
         return copy;
+    }
+
+    private static void RemoveCoreTitle(string path) => SetCoreTitle(path, null);
+
+    private static void SetCoreTitle(string path, string? title)
+    {
+        XNamespace dc = "http://purl.org/dc/elements/1.1/";
+        using var archive = ZipFile.Open(path, ZipArchiveMode.Update);
+        var entry = archive.GetEntry("docProps/core.xml");
+        if (entry is null) return;
+        XDocument properties;
+        using (var stream = entry.Open()) properties = XDocument.Load(stream);
+        var titleElement = properties.Root?.Element(dc + "title");
+        if (title is null) titleElement?.Remove();
+        else if (titleElement is null) properties.Root!.Add(new XElement(dc + "title", title));
+        else titleElement.Value = title;
+        var name = entry.FullName;
+        entry.Delete();
+        using var output = archive.CreateEntry(name).Open();
+        properties.Save(output);
     }
 
     [Fact]

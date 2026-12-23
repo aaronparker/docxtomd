@@ -927,7 +927,8 @@ public sealed partial class MainPage : Page
                 RequestedTheme = RequestedTheme == ElementTheme.Default ? ActualTheme : RequestedTheme,
                 Title = "Confirm conversion",
                 Content = $"Convert {Path.GetFileName(path)} and save {outputName} to:\n{destination}\n\n" +
-                    "The Markdown document will not be modified. The Reference document supplies styles and page formatting only.",
+                    "The Markdown file's frontmatter will be updated when needed, such as to record the template path. " +
+                    "The Reference document supplies styles and page formatting only.",
                 PrimaryButtonText = "Convert and save",
                 PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"],
                 SecondaryButtonText = "Change folder",
@@ -1023,7 +1024,10 @@ public sealed partial class MainPage : Page
             token.ThrowIfCancellationRequested();
             SetConversionStatus("Saving Word result...");
             var cleanupWarning = await WordResultSaver.SaveAsync(
-                next.OutputPath, source.Path, destination, snapshot, token);
+                next.OutputPath, source.Path, destination, snapshot,
+                source.Text, next.ProposedMarkdown ?? source.Text, token);
+            if (ReferenceEquals(document, source))
+                await LoadAsync(source.Path);
             standaloneDiagnostics.Complete(ConversionAttemptOutcome.Succeeded, destination,
                 string.Join(Environment.NewLine, new[] { next.Warnings, cleanupWarning }.Where(x => !string.IsNullOrWhiteSpace(x))));
             ShowWordResultSaved(destination, next.Warnings, cleanupWarning);

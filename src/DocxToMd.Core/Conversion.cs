@@ -12,6 +12,7 @@ public sealed class ConversionResult : IDisposable
 {
     internal ConversionResult(string directory, string source, string text, string warnings, HashSet<string> assets)
         => (DirectoryPath, SourcePath, Text, Warnings, Assets) = (directory, source, text, warnings, assets);
+    public DocumentProperties DocumentProperties { get; internal set; } = new();
 
     public string DirectoryPath { get; }
     public string SourcePath { get; }
@@ -98,11 +99,13 @@ public static class PandocConverter
         {
             var snapshot = Path.Combine(directory, "source.docx");
             await CopySourceSnapshotAsync(source, snapshot, cancellationToken).ConfigureAwait(false);
+            var firstTitleText = WordTitleText.ReadFirstTitleText(snapshot);
             WordTableOfContents tableOfContents;
             string floatingWarnings;
             try
             {
                 tableOfContents = WordTableOfContents.Prepare(snapshot);
+                WordTitleText.Prepare(snapshot);
                 cancellationToken.ThrowIfCancellationRequested();
                 floatingWarnings = WordFloatingObjects.Prepare(snapshot);
             }
@@ -150,7 +153,19 @@ public static class PandocConverter
                     .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
                     .ToHashSet(StringComparer.Ordinal)
                 : new HashSet<string>(StringComparer.Ordinal);
-            return new ConversionResult(directory, source, text, warnings.Trim(), assets);
+            var properties = DocumentPropertiesPackage.Read(snapshot);
+            if (!properties.BuiltIn.TryGetValue("title", out var documentTitle) ||
+                string.IsNullOrWhiteSpace(documentTitle))
+            {
+                if (!string.IsNullOrWhiteSpace(firstTitleText))
+                    properties.BuiltIn["title"] = firstTitleText;
+            }
+            text = Frontmatter.Merge(text, properties);
+            var result = new ConversionResult(directory, source, text, warnings.Trim(), assets)
+            {
+                DocumentProperties = properties
+            };
+            return result;
         }
         catch (Exception failure)
         {
@@ -500,7 +515,29 @@ public static class ResultSaver
         var destinationDirectory = Path.GetDirectoryName(destination)!;
         var assets = new Dictionary<string, string>(StringComparer.Ordinal);
         var edits = new Dictionary<(int Start, int End), string>();
-        var parsed = Markdown.Parse(result.Text, new MarkdownPipelineBuilder().UsePreciseSourceLocation().EnableTrackTrivia().Build());
+        var properties = Frontmatter.Parse(result.Text).Properties;
+
+        if (properties.BuiltIn.TryGetValue("template", out var template) &&
+            !string.IsNullOrWhiteSpace(template))
+        {
+            var sourceTemplate = Path.IsPathRooted(template)
+                ? template
+                : Path.GetFullPath(template, Path.GetDirectoryName(result.SourcePath)!);
+            if (File.Exists(sourceTemplate))
+            {
+                var relative = Path.GetRelativePath(destinationDirectory, sourceTemplate);
+                properties.BuiltIn["template"] =
+                    relative.StartsWith(".\\", StringComparison.Ordinal) ||
+                    relative.StartsWith("../", StringComparison.Ordinal)
+                        ? relative
+                        : relative.Replace('\\', '/');
+            }
+        }
+
+        var text = Frontmatter.Merge(result.Text, properties);
+        var parsedFrontmatter = Frontmatter.Parse(text);
+        var body = parsedFrontmatter.Body;
+        var parsed = Markdown.Parse(body, new MarkdownPipelineBuilder().UsePreciseSourceLocation().EnableTrackTrivia().Build());
         foreach (var link in parsed.Descendants<LinkInline>().Where(link => link.IsImage))
         {
             var url = link.GetDynamicUrl?.Invoke() ?? link.Url ?? "";
@@ -508,17 +545,19 @@ public static class ResultSaver
             var relative = url["assets/".Length..];
             var outputUrl = Uri.EscapeDataString(folder) + "/" + string.Join("/", relative.Split('/').Select(Uri.EscapeDataString));
             var span = link.Reference?.UrlSpan ?? link.UrlSpan;
-            if (span.Start < 0 || span.End < span.Start || span.End >= result.Text.Length)
+            if (span.Start < 0 || span.End < span.Start || span.End >= body.Length)
                 throw new InvalidDataException("An image reference could not be safely rewritten. Save was not completed.");
-            var fragment = result.Text.Substring(span.Start, span.End - span.Start + 1);
+            var fragment = body.Substring(span.Start, span.End - span.Start + 1);
             if (!string.Equals(fragment, url, StringComparison.Ordinal))
                 throw new InvalidDataException("An image reference could not be safely rewritten. Save was not completed.");
             edits[(span.Start, span.End)] = outputUrl;
             assets[url] = Path.Combine(destinationDirectory, folder, relative.Replace('/', Path.DirectorySeparatorChar));
         }
-        var text = result.Text;
         foreach (var edit in edits.OrderByDescending(e => e.Key.Start))
-            text = text.Remove(edit.Key.Start, edit.Key.End - edit.Key.Start + 1).Insert(edit.Key.Start, edit.Value);
+            body = body.Remove(edit.Key.Start, edit.Key.End - edit.Key.Start + 1).Insert(edit.Key.Start, edit.Value);
+        text = parsedFrontmatter.HasFrontmatter
+            ? text[..(text.Length - parsedFrontmatter.Body.Length)] + body
+            : body;
         return (text, assets);
     }
 

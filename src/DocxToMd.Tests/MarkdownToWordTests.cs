@@ -90,6 +90,67 @@ public sealed class MarkdownToWordTests : IDisposable
         Assert.Contains("default Reference document", error.Message);
     }
 
+    [Fact]
+    public async Task MissingFrontmatterTemplateFallsBackToConfiguredReference()
+    {
+        var markdownPath = Path.Combine(root, "missing-template.md");
+        await File.WriteAllTextAsync(markdownPath, """
+            ---
+            title: Missing template
+            template: missing-reference.docx
+            ---
+            Body text.
+            """);
+        var document = await DocumentLoader.LoadAsync(markdownPath);
+        var preference = new ReferenceDocumentPreference(
+            Path.Combine(root, "missing-appdata"), Path.Combine(root, "missing-configured.docx"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MarkdownToWordConverter.ConvertAsync("unused", document, preference));
+
+        Assert.Contains("selected Reference document", error.Message);
+    }
+
+    [Fact]
+    public async Task UnusableFrontmatterTemplateIsReportedAsAnAccessFailure()
+    {
+        var templateDirectory = Path.Combine(root, "blocked-template.docx");
+        Directory.CreateDirectory(templateDirectory);
+        var markdownPath = Path.Combine(root, "blocked-template.md");
+        await File.WriteAllTextAsync(markdownPath, $$"""
+            ---
+            template: {{templateDirectory}}
+            ---
+            Body text.
+            """);
+        var document = await DocumentLoader.LoadAsync(markdownPath);
+        var preference = new ReferenceDocumentPreference(Path.Combine(root, "missing-appdata"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MarkdownToWordConverter.ConvertAsync("unused", document, preference));
+
+        Assert.Contains("frontmatter template could not be accessed", error.Message);
+        Assert.DoesNotContain("Unresolved frontmatter template", error.Message);
+    }
+
+    [Fact]
+    public async Task LockedFrontmatterTemplateDoesNotFallBack()
+    {
+        var template = Path.Combine(root, "locked.docx");
+        await File.WriteAllTextAsync(template, "locked");
+        var markdownPath = Path.Combine(root, "locked.md");
+        await File.WriteAllTextAsync(markdownPath, "---\ntemplate: locked.docx\n---\nBody text.");
+        var document = await DocumentLoader.LoadAsync(markdownPath);
+        var preference = new ReferenceDocumentPreference(Path.Combine(root, "missing-appdata"));
+        using var locked = new FileStream(template, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MarkdownToWordConverter.ConvertAsync("unused", document, preference));
+
+        Assert.Contains("frontmatter template could not be accessed", error.Message);
+        Assert.IsAssignableFrom<IOException>(error.InnerException);
+    }
+
     [Theory]
     [InlineData(".docx")]
     [InlineData(".docm")]
