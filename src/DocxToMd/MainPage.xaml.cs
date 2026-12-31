@@ -1546,7 +1546,13 @@ public sealed partial class MainPage : Page
             }
             body{font:15px 'Segoe UI',sans-serif;line-height:1.55;overflow-wrap:anywhere;padding:16px;background:{{background}};color:{{foreground}}}
             a{color:{{(dark ? "#8ab4f8" : "#005fb8")}}} pre,code{font-family:Consolas,monospace} pre{overflow:auto;padding:12px;background:{{(dark ? "#303030" : "#f3f3f3")}}}
-            img{max-width:100%;height:auto} table{border-collapse:collapse} td,th{border:1px solid #888;padding:6px} blockquote{border-left:4px solid #888;padding-left:12px}</style></head>
+            img{max-width:100%;height:auto} table{border-collapse:collapse} td,th{border:1px solid #888;padding:6px} blockquote{border-left:4px solid #888;padding-left:12px}
+            @media (forced-colors: active) {
+            td,th{border-color:CanvasText}
+            pre{border:1px solid CanvasText}
+            :focus-visible{outline:2px solid CanvasText;outline-offset:2px}
+            }
+            </style></head>
             <body>{{document?.PreviewBody ?? ""}}</body></html>
             """;
         try
